@@ -2508,12 +2508,12 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
   // 由 RequirementAssessmentSection 统一拉取评估历史并共享给 PrdPromptSection，消除详情页打开时的重复 GET /assessments 请求。
   const [sharedAssessments, setSharedAssessments] = useState<{ items: RequirementAssessment[]; loaded: boolean; error: string | null }>({ items: [], loaded: false, error: null });
   const ownerEditorId = useId();
-  useEffect(() => { setOwnerPickerOpen(autoOpenOwnerPicker); }, [detail?.id, autoOpenOwnerPicker]);
+  useEffect(() => { setOwnerPickerOpen(autoOpenOwnerPicker); }, [detailId, autoOpenOwnerPicker]);
   useEffect(() => {
     setDescriptionExpanded(false);
     setDetailTab("overview");
     setSharedAssessments({ items: [], loaded: false, error: null });
-  }, [detail?.id]);
+  }, [detailId]);
 
   if (!detail) {
     return <div className="req-detail-page">
