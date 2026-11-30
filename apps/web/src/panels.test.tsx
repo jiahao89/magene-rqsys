@@ -1372,7 +1372,7 @@ describe("RequirementsPanel (ticket 17)", () => {
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
     fireEvent.click(screen.getByRole("tab", { name: "历史与高级" }));
-    expect(screen.getByRole("heading", { name: "重复处理" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "重复处理" })).toBeInTheDocument();
     expect(screen.getByText(/暂无重复候选/)).toBeInTheDocument();
     expect(screen.getByText(/可直接忽略/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "忽略" })).toBeEnabled();
