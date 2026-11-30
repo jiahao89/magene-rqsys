@@ -54,8 +54,8 @@ function baseSourceUrl(requirement: RequirementRecord): string | null {
   return `${TEAMBITION_TASK_BASE_URL}/${requirement.teambitionRequirementId}`;
 }
 
-/** 4 类通知事件（负责人分配/变更同属负责人事件）。 */
-export type NotificationEventType = "first_push" | "substantive_update" | "owner_assigned" | "owner_changed" | "ai_retry_success";
+/** 通知事件类型（负责人分配/变更、关联参与人变更等）。 */
+export type NotificationEventType = "first_push" | "substantive_update" | "owner_assigned" | "owner_changed" | "ai_retry_success" | "collaborators_updated";
 // 写入 Base 的是给干系人看的文案；机器码仍用于事件ID，保证同一事件幂等。
 const EVENT_TYPE_LABELS: Record<NotificationEventType, string> = {
   first_push: "首次推送",
@@ -63,6 +63,7 @@ const EVENT_TYPE_LABELS: Record<NotificationEventType, string> = {
   owner_assigned: "已分配负责人",
   owner_changed: "负责人变更",
   ai_retry_success: "AI 重试成功",
+  collaborators_updated: "关联参与人变更",
 };
 
 /**
@@ -252,6 +253,8 @@ export function createBasePushService(deps: BasePushServiceDeps) {
     previousSuccessfulPushAt: string | null;
     /** 本次是否会写 Base 负责人；会写时以应用负责人为准，不读 Base 旧值。 */
     willWriteOwner: boolean;
+    /** 本次是否由关联参与人变更触发；无更高优先级事件时触发 collaborators_updated 通知。 */
+    collaboratorsChanged?: boolean;
     /** 惰性读取 Base 行当前保留的负责人；只在确实需要收件人判定时调用，避免每次推送多读两次 Base。 */
     resolveBaseOwner: () => Promise<{ userId: string; idType: FeishuIdType } | null>;
   }): Promise<PushNotification | undefined> => {
@@ -316,6 +319,9 @@ export function createBasePushService(deps: BasePushServiceDeps) {
       }
     }
     if (!eventType && aiRetrySuccess) eventType = "ai_retry_success";
+    if (!eventType && input.collaboratorsChanged && (input.req.collaborators?.length ?? 0) > 0) {
+      eventType = "collaborators_updated";
+    }
     if (!eventType) {
       return undefined;
     }
@@ -339,23 +345,32 @@ export function createBasePushService(deps: BasePushServiceDeps) {
     // 一次 Base 请求只能有一个 user_id_type，服务层必须显式声明，client 不能替它猜。
     const ownerIdType = input.owner?.feishuIdType ?? null;
     const ownerRecipient = currentOwnerUserId && ownerIdType ? { userId: currentOwnerUserId, idType: ownerIdType } : null;
+    const firstCollaborator = input.req.collaborators?.[0] ?? null;
+    const collaboratorRecipient = firstCollaborator
+      ? { userId: firstCollaborator.feishuUserId, idType: firstCollaborator.feishuIdType }
+      : null;
     // Base 中 PM 手工保留下来的负责人优先于应用侧映射：内容变更/AI 重试成功时，
     // 通知必须发给 Base 当前负责人，而不是因为应用侧没有映射就回落 PM Leader。
     const baseRecipient = baseOwner ? { userId: baseOwner.userId, idType: baseOwner.idType } : null;
     const pmLeaderRecipient = !groupPool && pmLeaderUserId ? { userId: pmLeaderUserId, idType: "user_id" as const } : null;
-    // first_push 已在上方静默返回，这里只剩负责人事件与"Base/应用负责人优先、PM Leader 兜底"两类。
-    // 集团池只发应用侧执行人：没有执行人就不产生通知（不回落 Base 负责人、也不回落 PM Leader）。
-    const recipient = groupPool
-      ? ownerRecipient
-      : ownerEvent ? ownerRecipient : (baseRecipient ?? ownerRecipient ?? pmLeaderRecipient);
+    // first_push 已在上方静默返回，这里只剩负责人事件、关联参与人变更与"Base/应用负责人优先、PM Leader 兜底"三类。
+    // 集团池只发应用侧执行人（或关联参与人变更时的首参与人）：不回落 Base 负责人、也不回落 PM Leader。
+    const recipient = eventType === "collaborators_updated"
+      ? (ownerRecipient ?? collaboratorRecipient ?? (groupPool ? null : baseRecipient ?? pmLeaderRecipient))
+      : groupPool
+        ? ownerRecipient
+        : ownerEvent ? ownerRecipient : (baseRecipient ?? ownerRecipient ?? pmLeaderRecipient);
     if (!recipient) return undefined;
     // 事件ID 确定性：同一事件重复推送得到同一个 ID，Base 自动化据此不重复发送。
     // 负责人事件追加 from/to，区分 A→B 与空→A 等不同事件。
     // 事件ID 必须包含分析版本：同一源版本内的多次 AI 重试成功是不同事件，否则 Base 去重会吞掉合法通知。
     const analysisVersionPart = `av${input.latestAnalysis?.analysisVersion ?? "none"}`;
+    const collabPart = (input.req.collaborators ?? []).map((item) => item.feishuUserId).sort().join(",");
     const eventId = ownerEvent
       ? `${eventType}:${input.req.id}:sv${input.req.sourceVersion}:${analysisVersionPart}:${fromUserId ?? "none"}:${currentOwnerUserId}`
-      : `${eventType}:${input.req.id}:sv${input.req.sourceVersion}:${analysisVersionPart}`;
+      : eventType === "collaborators_updated"
+        ? `${eventType}:${input.req.id}:sv${input.req.sourceVersion}:${collabPart}`
+        : `${eventType}:${input.req.id}:sv${input.req.sourceVersion}:${analysisVersionPart}`;
     return {
       eventType, eventTypeLabel: EVENT_TYPE_LABELS[eventType], eventId,
       recipientUserId: recipient.userId, recipientIdType: recipient.idType,
@@ -374,7 +389,7 @@ export function createBasePushService(deps: BasePushServiceDeps) {
     return false;
   }
 
-  async function pushRequirementUnlocked(requirementId: string, idempotencyKey: string, options?: { clearOwner?: boolean }): Promise<PushOutcome> {
+  async function pushRequirementUnlocked(requirementId: string, idempotencyKey: string, options?: { clearOwner?: boolean; syncCollaborators?: boolean; collaboratorsChanged?: boolean }): Promise<PushOutcome> {
     const req = await deps.requirements.get(requirementId);
     if (!req) return { kind: "not_found" };
     if (!isIntakeComplete(req.pipeline.pull)) return { kind: "conflict", reason: "intake_incomplete" };
@@ -474,6 +489,7 @@ export function createBasePushService(deps: BasePushServiceDeps) {
         previousSuccessfulPushAt: lastSuccessfulPush?.completedAt ?? null,
         substantiveChanged, latestAnalysis,
         willWriteOwner: Boolean(baseOwner),
+        ...(options?.collaboratorsChanged ? { collaboratorsChanged: true } : {}),
         resolveBaseOwner: async () => lastSuccessfulPush
           ? (await deps.base.findCurrentOwner?.({ platformRequirementId: req.platformRequirementId, requirementId: req.teambitionRequirementId })) ?? null
           : null,
@@ -490,6 +506,8 @@ export function createBasePushService(deps: BasePushServiceDeps) {
         title: req.title, description: req.description,
         owner: baseOwner,
         ...(options?.clearOwner ? { clearOwner: true } : {}),
+        ...(req.collaborators?.length ? { collaborators: req.collaborators.map((item) => ({ userId: item.feishuUserId, idType: item.feishuIdType })) } : {}),
+        ...(options?.syncCollaborators ? { syncCollaborators: true } : {}),
         sourceVersion: req.sourceVersion, pushedAt: now().toISOString(), substantiveChanged,
         idempotencyKey,
         sourceValues: {
@@ -568,7 +586,7 @@ export function createBasePushService(deps: BasePushServiceDeps) {
      * Postgres 实现走「同一事务 + pg_advisory_xact_lock」，锁覆盖读 req → 建 run → 外部写 → 落库；
      * 内存/测试桩没有该能力时直接执行。没有锁实现的仓储保持原行为。
      */
-    async pushRequirement(requirementId: string, idempotencyKey: string, options?: { clearOwner?: boolean }): Promise<PushOutcome> {
+    async pushRequirement(requirementId: string, idempotencyKey: string, options?: { clearOwner?: boolean; syncCollaborators?: boolean; collaboratorsChanged?: boolean }): Promise<PushOutcome> {
       const run = () => pushRequirementUnlocked(requirementId, idempotencyKey, options);
       return deps.requirements.withRequirementLock
         ? deps.requirements.withRequirementLock(requirementId, run)

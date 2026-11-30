@@ -8,7 +8,7 @@ import { RICE_CONFIG_VERSION, RICE_EFFORT_UNIT, RICE_IMPACT_LEVELS, RICE_REACH_U
 import type { AuditEventRepository, AnalysisRunRepository, PipelineJobRepository, SourceConfigRepository, SyncBatchRepository, SyncItemRepository, PersonMappingRepository, RequirementQueryRepository, BasePushRunRepository, ModuleDictionaryRepository, PriorityRuleRepository, SourceSnapshotRepository, TeamDirectoryRepository, RequirementScoringRepository, RequirementAssessmentRepository, RequirementPrdPromptRepository } from "../application/repositories.js";
 import type { PersonMappingRecord, AnalysisRunRecord, ModuleDictionaryVersionRecord, PriorityRuleVersionRecord, RequirementRecord, RequirementAssessmentRecord, RequirementPrdPromptRecord, SourceConfigRecord, SourceExecutorBinding, SourcePool, SyncBatchRecord, PipelineJobRecord } from "../domain/persistence.js";
 import type { TeamPersonRecord } from "../domain/team-directory.js";
-import { AnalysisContextUpdateSchema, AuditListQuerySchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema } from "../contracts/pipeline.js";
+import { AnalysisContextUpdateSchema, AuditListQuerySchema, CollaboratorsUpdateSchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema } from "../contracts/pipeline.js";
 import { createHash, randomUUID } from "node:crypto";
 import { ApplyAiScoringSchema, ManualScoringUpdateSchema, SCORING_FORMULA_TEXT, SCORING_THRESHOLDS, computeUmcScore } from "../analysis/scoring.js";
 import { ManualTriageUpdateSchema, ManualV4ScoringUpdateSchema, TRIAGE_V4_DEFAULT_THRESHOLDS, TRIAGE_V4_FORMULA_TYPE, isV4ScoringInputs } from "../analysis/scoring-v4.js";
@@ -459,6 +459,7 @@ function requirementDto(req: RequirementRecord, analysis: Record<string, unknown
     baseRecordId: req.baseRecordId,
     baseRecordUrl: baseRecordUrl(req.baseRecordId, pool ?? "product"),
     manualOwner: req.manualOwner ? { feishuUserId: req.manualOwner.feishuUserId, feishuIdType: req.manualOwner.feishuIdType, name: req.manualOwner.name, assignedAt: req.manualOwner.assignedAt, assignmentVersion: req.manualOwner.assignmentVersion } : null,
+    collaborators: req.collaborators ?? [],
     duplicateOf: req.duplicateOfRequirementId ?? null,
     analyses,
   };
@@ -2141,6 +2142,55 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
       await repositories.jobs.enqueue({ jobType: "base_push", dedupeKey: idempotencyKey, payload: { requirementId: req.id, sourceVersion: req.sourceVersion, analysisVersion, idempotencyKey, actorId: auth.actor.id }, availableAt: now });
     } catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
     return json({ requirementId: req.id, ownerState: "manually_mapped", status: "queued" });
+  }
+  const collaboratorsMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/collaborators$/);
+  if (method === "PUT" && collaboratorsMatch) {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.requirements?.setCollaborators || !repositories.jobs || !repositories.audit) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const collabRequirementId = pathUuid(collaboratorsMatch[1]!, dependencies); if (!collabRequirementId) return jsonError("NOT_FOUND");
+    const req = await repositories.requirements.get(collabRequirementId); if (!req || req.deletedAt) return jsonError("NOT_FOUND");
+    if (!isIntakeComplete(req.pipeline.pull)) return jsonError("CONFLICT");
+    const body = CollaboratorsUpdateSchema.safeParse(await readJson(request)); if (!body.success) return jsonError("VALIDATION_FAILED");
+    const seen = new Set<string>();
+    const deduped = body.data.collaborators
+      .filter((item) => {
+        if (seen.has(item.feishuUserId)) return false;
+        seen.add(item.feishuUserId);
+        return true;
+      })
+      .map((item) => ({ feishuUserId: item.feishuUserId, feishuIdType: item.feishuIdType, name: item.name?.trim() || null }));
+    const now = (dependencies.now ?? (() => new Date()))().toISOString();
+    const auditEvent = {
+      id: crypto.randomUUID(), actorId: auth.actor.id, eventType: "requirement.collaborators_updated",
+      entityType: "requirement", result: "succeeded" as const,
+      safeDetails: { sourceVersion: req.sourceVersion, count: deduped.length },
+      occurredAt: now,
+    };
+    let updated: RequirementRecord | null;
+    try {
+      updated = await repositories.requirements.setCollaborators(req.id, deduped, auditEvent);
+    } catch {
+      return jsonError("DEPENDENCY_UNAVAILABLE");
+    }
+    if (!updated) return jsonError("NOT_FOUND");
+    const latestAnalysis = await repositories.analyses?.latest(req.id) ?? null;
+    const analysisVersion = latestAnalysis?.analysisVersion ?? 0;
+    const collabHash = createHash("sha256").update(deduped.map((c) => `${c.feishuIdType}:${c.feishuUserId}`).sort().join(",")).digest("hex").slice(0, 12);
+    const idempotencyKey = basePushIdempotencyKey(req.id, req.sourceVersion, analysisVersion, `collab:${collabHash}`);
+    try {
+      await repositories.jobs.enqueue({
+        jobType: "base_push", dedupeKey: idempotencyKey,
+        payload: {
+          requirementId: req.id, sourceVersion: req.sourceVersion, analysisVersion,
+          idempotencyKey, actorId: auth.actor.id,
+          syncCollaborators: true, collaboratorsChanged: deduped.length > 0,
+        },
+        availableAt: now,
+      });
+    } catch {
+      return jsonError("DEPENDENCY_UNAVAILABLE");
+    }
+    return json({ requirementId: req.id, collaborators: updated.collaborators ?? deduped, status: "queued" });
   }
   const pushMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/push$/);
   if (method === "POST" && pushMatch) {

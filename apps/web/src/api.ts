@@ -566,6 +566,25 @@ export async function setOwner(id: string, input: { feishuUserId: string; feishu
   return result;
 }
 
+export interface RequirementCollaborator {
+  feishuUserId: string;
+  feishuIdType: "open_id" | "user_id" | "union_id";
+  name: string | null;
+}
+
+/** 设置本条需求的关联参与人（除主责人外的协同多人名单，同步推送至飞书多维表格）。 */
+export async function setCollaborators(
+  id: string,
+  collaborators: RequirementCollaborator[],
+  fetcher: typeof fetch = fetch,
+): Promise<{ requirementId: string; collaborators: RequirementCollaborator[]; status: string }> {
+  return putJson<{ requirementId: string; collaborators: RequirementCollaborator[]; status: string }>(
+    `/api/requirements/${id}/collaborators`,
+    { collaborators },
+    fetcher,
+  );
+}
+
 /** 清除本条需求的人工负责人，恢复为 TB 执行人默认负责人（无执行人时为空负责人）。 */
 export async function clearOwner(id: string, fetcher: typeof fetch = fetch): Promise<{ requirementId: string; ownerState: RequirementOwnerState; status: string }> {
   const result = await deleteJson<{ requirementId: string; ownerState: RequirementOwnerState; status: string }>(`/api/requirements/${id}/owner`, fetcher);
@@ -679,6 +698,7 @@ export interface RequirementSummary {
   source?: Record<string, unknown>;
   ownerName?: string | null;
   manualOwner?: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; name: string | null; assignedAt: string } | null;
+  collaborators?: RequirementCollaborator[];
   duplicateOf?: string | null;
   updatedAt?: string | null;
   /** 池归属（回收站/我的需求行需要；普通列表可缺省按 product 处理）。 */
@@ -797,6 +817,7 @@ export interface RequirementDetail {
   baseRecordUrl?: string | null;
   ownerName?: string | null;
   manualOwner?: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; name: string | null; assignedAt: string } | null;
+  collaborators?: RequirementCollaborator[];
   duplicateOf?: string | null;
   duplicates?: Array<{ id: string; title: string; teambitionRequirementId: string }>;
   /** 重复候选：同标题的其他 active 需求（排除自身与已压制）。旧响应没有该字段时回退 duplicates。 */

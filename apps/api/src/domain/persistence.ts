@@ -166,6 +166,8 @@ export interface RequirementRecord {
   pipeline: RequirementPipelineState;
   /** Web 为这一条需求指定的负责人；优先于 TB 执行人映射，且不影响任何其他需求。缺省视为未指定。 */
   manualOwner?: RequirementManualOwner | null;
+  /** 关联参与人（除主责人外的多人协同名单，沿用团队人员映射；缺省视为 []）。 */
+  collaborators?: RequirementCollaborator[];
   /** 最近一次成功推送写入 Base 的负责人；用于判断"负责人变更"事件，避免用当前映射反推历史。 */
   lastPushedOwner?: PushedOwner | null;
   /** 同标题疑似重复时指向最早那条需求；重复项不进入默认需求池、不分析、不推送。 */
@@ -215,6 +217,13 @@ export interface RequirementManualOwner {
   pushedFeishuUserId: string | null;
   /** 每次显式分配/改派递增（V02-T06）；事件按分配版本+身份去重。 */
   assignmentVersion: number;
+}
+
+/** 需求关联参与人：主责人之外的协同参与人，推送至 Base 多人字段「关联参与人」以便接收飞书通知。 */
+export interface RequirementCollaborator {
+  feishuUserId: string;
+  feishuIdType: FeishuIdType;
+  name: string | null;
 }
 
 // sync_items：批次内逐条结果及错误。

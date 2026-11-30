@@ -20,6 +20,7 @@ export const DEFAULT_BASE_FIELDS: BaseFieldMap = {
   requirementId: "TB需求ID",
   platformRequirementId: "需求平台ID",
   owner: "执行人",
+  collaborators: "关联参与人",
   // The selected TB project's custom-field type/binding is unverified. Only map
   // standard fields whose semantics and the Base column type are verified.
   source: { title: "标题", createdAt: "TB创建时间", sourceUrl: "TB地址" },
@@ -73,6 +74,7 @@ export function parseBaseFields(raw: string | undefined, options: { pool?: Sourc
         ? { platformRequirementId: (parsed.platformRequirementId ?? defaults.platformRequirementId)! }
         : {}),
       owner: parsed.owner ?? defaults.owner,
+      ...(parsed.collaborators ?? defaults.collaborators ? { collaborators: (parsed.collaborators ?? defaults.collaborators)! } : {}),
       source,
       ai: { ...defaults.ai, ...(parsed.ai ?? {}) },
       pm: Array.isArray(parsed.pm) ? parsed.pm : defaults.pm,

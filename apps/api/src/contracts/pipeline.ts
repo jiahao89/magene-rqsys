@@ -19,6 +19,16 @@ export const OwnerMappingUpdateSchema = z.object({
   tbDisplayName: z.string().nullable().optional(),
 });
 
+// PUT /api/requirements/{id}/collaborators 请求体（关联参与人多人设置）
+export const RequirementCollaboratorSchema = z.strictObject({
+  feishuUserId: z.string().trim().min(1).max(128),
+  feishuIdType: z.enum(["open_id", "user_id", "union_id"]),
+  name: z.string().trim().max(100).nullable().optional(),
+});
+export const CollaboratorsUpdateSchema = z.strictObject({
+  collaborators: z.array(RequirementCollaboratorSchema).max(20),
+});
+
 // 通用分页参数（openapi: integer 1-100, default 25/50）
 const LimitSchema = z.coerce.number().int().min(1).max(100);
 const CursorSchema = z.string();

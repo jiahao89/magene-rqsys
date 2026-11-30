@@ -1135,6 +1135,69 @@ h1, h2, h3, h4, h5, h6 {
 .req-owner.is-not-required .req-avatar { background: var(--color-fill-3); color: var(--rq-text-muted); }
 
 /* ---------- Requirement Detail Page ---------- */
+.req-detail-sticky-bar {
+  position: sticky;
+  top: var(--rq-topbar-h);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  border-radius: var(--border-radius-medium);
+  border: 1px solid var(--rq-border);
+  background: var(--rq-surface);
+  box-shadow: var(--rq-shadow-sm);
+}
+.req-sticky-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.req-sticky-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.req-back-btn {
+  flex: 0 0 auto;
+  font-weight: 500;
+}
+.req-sticky-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rq-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.req-summary-people {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.req-collaborators-row {
+  font-size: 13px;
+}
+.detail-owner-section + .detail-collaborators-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--rq-border-subtle);
+}
+.detail-owner-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rq-text);
+  margin-bottom: 6px;
+}
+.req-list .arco-table-tr.is-last-viewed .arco-table-td {
+  background: rgb(var(--arcoblue-1));
+}
 .req-summary-backbar {
   display: flex;
   align-items: center;

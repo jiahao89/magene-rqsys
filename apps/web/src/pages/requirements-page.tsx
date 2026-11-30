@@ -9,11 +9,11 @@ import { RequirementDetailSkeleton, SkeletonBlock, SkeletonTableRows } from "../
 import { readRequirementDeepLink } from "../deep-link";
 import { emptyRequirementListFilters, myRequirementsUrl, readMyRequirementsPool, readRequirementListFilters, recycleBinUrl, requirementFilterCount, requirementPoolUrl, type RequirementListFilters, type RequirementProcessingView } from "../requirements-url";
 import { formatDateTime, requirementDisplayId, requirementOwnerView, requirementSourceFacts, requirementSourceName, requirementTime, sortRequirementsForAttention } from "../requirement-view";
-import { ApiError, applyRequirementAiScore, clearOwner, createRequirementAssessment, deleteRequirement, exportRequirementsCsv, getMyRequirementCounts, getRequirement, getRequirementSourceCounts, isAbortError, listMyRequirements, listRecycleBinRequirements, listRequirementAssessments, listRequirements, listTeamPeople, pushRequirement, restoreRequirement, retryAnalysis, revokeDuplicateDecision, saveAnalysisContext, saveRequirementScore, saveRequirementTriage, setDuplicateDecision, setOwner, setPriorityOverride, type AnalysisVersionSummary, type AssessmentConfidence, type AssessmentVerdict, type DuplicateDecision, type MyRequirementCounts, type RequirementAssessment, type RequirementDetail, type RequirementPool, type RequirementProcessingState, type RequirementResolution, type RequirementScoreVersion, type RequirementSourceCounts, type RequirementSummary, type ScoringInputs, type TeamPerson, type TriageScoringInputs } from "../api";
+import { ApiError, applyRequirementAiScore, clearOwner, createRequirementAssessment, deleteRequirement, exportRequirementsCsv, getMyRequirementCounts, getRequirement, getRequirementSourceCounts, isAbortError, listMyRequirements, listRecycleBinRequirements, listRequirementAssessments, listRequirements, listTeamPeople, pushRequirement, restoreRequirement, retryAnalysis, revokeDuplicateDecision, saveAnalysisContext, saveRequirementScore, saveRequirementTriage, setCollaborators, setDuplicateDecision, setOwner, setPriorityOverride, type AnalysisVersionSummary, type AssessmentConfidence, type AssessmentVerdict, type DuplicateDecision, type MyRequirementCounts, type RequirementAssessment, type RequirementCollaborator, type RequirementDetail, type RequirementPool, type RequirementProcessingState, type RequirementResolution, type RequirementScoreVersion, type RequirementSourceCounts, type RequirementSummary, type ScoringInputs, type TeamPerson, type TriageScoringInputs } from "../api";
 import { CACHE_KEYS, invalidateQueryCache } from "../cache";
 import { PrdPromptSection } from "../prd-prompt";
 import { safeHttpUrl } from "../safe-url";
-import { AccessibleTabs, API_ERROR_TEXT, errorText, FeishuUserPicker, poolChip, PRIORITY_TAG_COLORS, scrollToSection, StateBanner, timeLabel, type LoadState } from "../panel-shared";
+import { AccessibleTabs, API_ERROR_TEXT, errorText, FeishuCollaboratorsPicker, FeishuUserPicker, poolChip, PRIORITY_TAG_COLORS, scrollToSection, StateBanner, timeLabel, type LoadState } from "../panel-shared";
 import { useUnsavedGuard } from "../unsaved-guard";
 
 // ---------- 工单 17 / design.md 第 8–10 章：需求池列表 + 独立详情页 ----------
@@ -243,8 +243,12 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const listControllerRef = useRef<AbortController | null>(null);
   const sourceCountsControllerRef = useRef<AbortController | null>(null);
   const detailControllerRef = useRef<AbortController | null>(null);
-  // 列表滚动位置：进入详情时记下，返回列表后恢复（design.md 8.1）。
+  // 列表滚动位置与最近查看行：进入详情时记下（含外层可滚容器），返回列表后精准恢复并高亮。
   const listScrollTop = useRef(0);
+  const listScrollContainerRef = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const panelHostRef = useRef<HTMLDivElement | null>(null);
+  const [lastOpenedRowId, setLastOpenedRowId] = useState<string | null>(null);
+  const pendingRowSyncIdRef = useRef<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [autoOpenOwnerPicker, setAutoOpenOwnerPicker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -343,15 +347,47 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     };
   }, [load, initialFilters, loadSourceCounts, mine]);
 
+  const mergeDetailIntoRow = useCallback((row: RequirementSummary, detail: RequirementDetail): RequirementSummary => ({
+    ...row,
+    title: detail.title,
+    pipeline: detail.pipeline,
+    ...(detail.source === undefined ? {} : { source: detail.source }),
+    ...(detail.ownerName === undefined ? {} : { ownerName: detail.ownerName }),
+    ...(detail.manualOwner === undefined ? {} : { manualOwner: detail.manualOwner }),
+    ...(detail.collaborators === undefined ? {} : { collaborators: detail.collaborators }),
+    ...(detail.priorityOverride === undefined ? {} : { priorityOverride: detail.priorityOverride }),
+    ...(detail.effectivePriority === undefined ? {} : { effectivePriority: detail.effectivePriority }),
+    ...(detail.updatedAt === undefined ? {} : { updatedAt: detail.updatedAt }),
+    ...(detail.processingState === undefined ? {} : { processingState: detail.processingState }),
+    ...(detail.resolution === undefined ? {} : { resolution: detail.resolution }),
+  }), []);
+
+  const captureListScroll = useCallback(() => {
+    listScrollTop.current = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    listScrollContainerRef.current = null;
+    let node: HTMLElement | null = panelHostRef.current?.parentElement ?? null;
+    while (node && node !== document.documentElement && node !== document.body) {
+      if (node.scrollTop > 0) {
+        listScrollContainerRef.current = { el: node, top: node.scrollTop };
+        break;
+      }
+      node = node.parentElement;
+    }
+  }, []);
+
   const open = useCallback(async (id: string, options?: { push?: boolean; openOwnerPicker?: boolean; silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
     if (options?.push) {
-      listScrollTop.current = window.scrollY || document.documentElement.scrollTop || 0;
+      captureListScroll();
+      setLastOpenedRowId(id);
       window.history.pushState(null, "", mine ? myRequirementsUrl(window.location.pathname || "/", scope, id, "#my-requirements") : requirementPoolUrl(window.location.pathname || "/", appliedFiltersRef.current, id, window.location.hash));
     }
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+    if (!silent) {
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      if (listScrollContainerRef.current) listScrollContainerRef.current.el.scrollTop = 0;
+    }
     // 静默刷新（操作成功后）：保留当前详情内容，避免整块详情闪成骨架屏；只有首次打开才展示骨架。
-    const silent = Boolean(options?.silent);
     setDetailId(id); if (!silent) { setSelected(null); setDetailLoading(true); } setDetailError(null); setNotice(null);
     setAutoOpenOwnerPicker(Boolean(options?.openOwnerPicker));
     const version = ++detailRequestVersion.current;
@@ -363,25 +399,19 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       // 跨池守卫：详情接口按 UUID 返回所属池；与当前页面 scope 不符时按 404 展示，
       // 不渲染详情、不跳转、不探测其他池（服务端对显式带 pool 的跨池请求同样返回 404）。
       if (detail.pool && detail.pool !== scope) throw new ApiError(API_ERROR_TEXT.NOT_FOUND ?? "请求的资源不存在或已被删除。", 404, "NOT_FOUND");
+      // 无论用户是否已提前点「返回需求池」，静默刷新或当前版本拿到的最新详情都要同步回列表行，彻底消除“已分配返回后仍显示待分配”竞态。
+      if (silent || version === detailRequestVersion.current) {
+        setRows((prev) => prev.map((row) => row.id === detail.id ? mergeDetailIntoRow(row, detail) : row));
+        if (pendingRowSyncIdRef.current === detail.id) pendingRowSyncIdRef.current = null;
+      }
       if (version === detailRequestVersion.current) {
         setSelected(detail);
-        // 用最新详情同步当前列表行，操作后返回列表无需重新加载、也不会丢分页。
-        setRows((prev) => prev.map((row) => row.id === detail.id ? {
-          ...row,
-          title: detail.title,
-          pipeline: detail.pipeline,
-          ...(detail.source === undefined ? {} : { source: detail.source }),
-          ...(detail.ownerName === undefined ? {} : { ownerName: detail.ownerName }),
-          ...(detail.updatedAt === undefined ? {} : { updatedAt: detail.updatedAt }),
-          ...(detail.processingState === undefined ? {} : { processingState: detail.processingState }),
-          ...(detail.resolution === undefined ? {} : { resolution: detail.resolution }),
-        } : row));
         setDetailLoading(false);
       }
     } catch (cause) {
       if (version === detailRequestVersion.current && !isAbortError(cause)) { setDetailError(errorText(cause)); setDetailLoading(false); }
     }
-  }, [scope, mine]);
+  }, [scope, mine, captureListScroll, mergeDetailIntoRow]);
 
   // 同一页面实例切池（产品池 ↔ 集团池）时 React 会复用本组件：作废在途请求与上一池的列表行，
   // 详情对象保留、由渲染层按 detail.pool 判池（不符只显示 404），切回原池即可恢复，无需重新请求。
@@ -412,13 +442,36 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     void open(initialDetailId);
   }, [initialDetailId, open]);
 
-  // 返回列表时恢复进入详情前的滚动位置；详情页本身从顶部开始阅读。
+  // 返回列表时恢复进入详情前的滚动位置（兼容 window 与外层可滚容器，并在 ArcoTable 布局后二次校准）。
   useEffect(() => {
-    if (detailId !== null || listScrollTop.current === 0) return;
+    if (detailId !== null) return;
     const top = listScrollTop.current;
+    const savedContainer = listScrollContainerRef.current;
+    if (top === 0 && !savedContainer) return;
     listScrollTop.current = 0;
-    document.documentElement.scrollTop = top;
-    document.body.scrollTop = top;
+    listScrollContainerRef.current = null;
+    const restore = () => {
+      if (top > 0) {
+        document.documentElement.scrollTop = top;
+        document.body.scrollTop = top;
+        if (typeof window.scrollTo === "function") {
+          try { window.scrollTo(0, top); } catch { /* jsdom */ }
+        }
+      }
+      if (savedContainer && document.contains(savedContainer.el)) {
+        savedContainer.el.scrollTop = savedContainer.top;
+      }
+    };
+    restore();
+    const raf1 = typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame(() => {
+          restore();
+          window.requestAnimationFrame(restore);
+        })
+      : 0;
+    return () => {
+      if (raf1 && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(raf1);
+    };
   }, [detailId]);
 
   // 浏览器前进/后退：详情页跟着 URL 走，列表状态留在组件 state 里。
@@ -433,10 +486,19 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     return () => window.removeEventListener("popstate", onPopState);
   }, [open]);
 
-  const runAction = async (action: () => Promise<string>, detailKey: string): Promise<boolean> => {
+  const runAction = async (
+    action: () => Promise<string>,
+    detailKey: string,
+    optimisticPatch?: (row: RequirementSummary) => RequirementSummary,
+  ): Promise<boolean> => {
     setBusy(true); setNotice(null);
     try {
       const message = await action();
+      // 操作一成功就先标记待同步 + 乐观更新列表行：即使立刻点击「返回需求池」也不会残留旧的“待分配”。
+      pendingRowSyncIdRef.current = detailKey;
+      if (optimisticPatch) {
+        setRows((prev) => prev.map((row) => row.id === detailKey ? optimisticPatch(row) : row));
+      }
       // 先局部刷新详情（保留内容），再让总览数据在后台静默更新；不整页重载。
       await open(detailKey, { silent: true });
       onRefresh();
@@ -488,10 +550,21 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
 
   // 返回列表：用 replaceState 立刻把 URL 恢复为「筛选 + 无 requirement」，
   // 刷新/分享列表地址都不会再落回详情；已加载的 rows/cursor 仍在 state 中。
+  // 若刚刚在详情做过写操作且静默刷新还没落盘，后台补一次单行拉取，确保列表绝对不会显示陈旧状态。
   const closeDetail = () => {
+    const syncId = pendingRowSyncIdRef.current ?? (selected?.id && selected.id === detailId ? null : null);
     detailRequestVersion.current += 1;
     setDetailId(null); setSelected(null); setDetailError(null); setDetailLoading(false); setAutoOpenOwnerPicker(false);
     window.history.replaceState(null, "", mine ? myRequirementsUrl(window.location.pathname || "/", scope, null, "#my-requirements") : requirementPoolUrl(window.location.pathname || "/", appliedFiltersRef.current, null, window.location.hash));
+    if (syncId) {
+      pendingRowSyncIdRef.current = null;
+      void getRequirement(syncId)
+        .then((latest) => {
+          if (latest.pool && latest.pool !== scope) return;
+          setRows((prev) => prev.map((row) => row.id === latest.id ? mergeDetailIntoRow(row, latest) : row));
+        })
+        .catch(() => undefined);
+    }
   };
 
   const applyFilters = () => {
@@ -578,7 +651,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         onBack={closeDetail}
         onRefresh={refresh}
         onAct={runAction}
-        onSaved={(id) => void open(id, { silent: true })}
+        onSaved={(id) => { pendingRowSyncIdRef.current = id; void open(id, { silent: true }); }}
         onDelete={selected ? () => setDeleteTargetId(selected.id) : undefined}
         canDelete={Boolean(selected?.canDelete ?? (mine && selected?.lifecycleState !== "deleted"))}
         onRestore={restoreDeleted}
@@ -753,12 +826,13 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         <ArcoButton type="secondary" htmlType="button" size="small" onClick={refresh}><RefreshCw size={14} />刷新</ArcoButton>
       </div>
     )}
-    <div id="requirement-tab-panel" role="tabpanel" aria-label="需求列表">
+    <div id="requirement-tab-panel" ref={panelHostRef} role="tabpanel" aria-label="需求列表">
       <RequirementsTable
         rows={sortedRows}
         loading={loadState === "loading"}
         showSource={!isGroup}
         showPool={mine}
+        lastOpenedRowId={lastOpenedRowId}
         emptyState={mine ? { title: "暂无分配给你的需求", description: "负责人匹配或人工指派后会出现在这里。" } : undefined}
         onOpen={handleOpenRow}
         onAssign={handleAssignRow}
@@ -2419,7 +2493,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
   onCloseNotice: () => void;
   onBack: () => void;
   onRefresh: () => void;
-  onAct: (action: () => Promise<string>, detailId: string) => Promise<boolean>;
+  onAct: (action: () => Promise<string>, detailId: string, optimisticPatch?: (row: RequirementSummary) => RequirementSummary) => Promise<boolean>;
   onSaved: (id: string) => void;
   /** PRD §4.13：只有当前有效负责人可见「移入回收站」。 */
   onDelete?: () => void;
@@ -2658,13 +2732,20 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
   const summaryPriority = detail.effectivePriority ?? summaryScore?.priority ?? null;
   const summaryPriorityTone = summaryPriority ? `is-${summaryPriority.toLowerCase()}` : "is-empty";
   const summaryIsV4 = Boolean(summaryScore && isV4ScoringInputs(summaryScore.inputs));
+  const collaborators: RequirementCollaborator[] = detail.collaborators ?? [];
+  const displayId = detail.platformRequirementId ?? (detail.sourceRequirementId ? `REQ-${detail.sourceRequirementId.slice(0, 8)}` : "WEB");
 
   return <div className="req-detail-page">
+    <div className="req-detail-sticky-bar" role="region" aria-label="详情快捷导航">
+      <div className="req-sticky-left">
+        <ArcoButton htmlType="button" onClick={onBack} type="primary" size="small" className="req-back-btn"><ArrowLeft size={14} />返回需求池</ArcoButton>
+        <span className="req-sticky-title" title={detail.title}>{detail.title}</span>
+      </div>
+    </div>
     <ArcoCard className="rq-card req-detail-summary">
       <div className="req-summary-backbar">
-        <ArcoSpace size={10} align="center" wrap>
-          <ArcoButton htmlType="button" onClick={onBack} type="secondary" size="small"><ArrowLeft size={14} />返回需求池</ArcoButton>
-          <span className="mono-cell req-summary-id">{detail.platformRequirementId ?? (detail.sourceRequirementId ? `REQ-${detail.sourceRequirementId.slice(0, 8)}` : "WEB")} · v{detail.sourceVersion}</span>
+        <ArcoSpace size={8} align="center" wrap>
+          <span className="mono-cell req-summary-id">{displayId} · v{detail.sourceVersion}</span>
           <ArcoTag size="small">{sourceLabel}</ArcoTag>
         </ArcoSpace>
         <div className="req-stage-row" role="group" aria-label="处理状态">{stages.map(([stage, state]) => <StageBadge key={stage} stage={stage} state={state} />)}</div>
@@ -2705,15 +2786,34 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
         </div>
       </div>
       <div className="req-summary-meta">
-        <ArcoSpace size={8} align="center" wrap>
-          <ArcoTypography.Text type="secondary">负责人</ArcoTypography.Text>
-          <OwnerBadge owner={owner} />
-          {detail.manualOwner && <ArcoTag size="small" color="arcoblue" title="只影响这一条需求，不会改动同 TB 执行人的其他需求">手动指定</ArcoTag>}
-          {detail.manualOwner && <ArcoButton type="text" size="small" disabled={busy || suppressed} title={suppressed ? "已排除需求不会推送；请先撤销判定" : undefined} onClick={() => void onAct(async () => {
-            const result = await clearOwner(detail.id);
-            return `已恢复默认负责人（${pipelineLabel("owner", result.ownerState)}）${result.status === "queued" ? "，Base 推送已排队" : "；等待默认负责人映射"}`;
-          }, detail.id)} htmlType="button">恢复默认负责人</ArcoButton>}
-        </ArcoSpace>
+        <div className="req-summary-people">
+          <ArcoSpace size={8} align="center" wrap>
+            <ArcoTypography.Text type="secondary">负责人</ArcoTypography.Text>
+            <OwnerBadge owner={owner} />
+            {detail.manualOwner && <ArcoTag size="small" color="arcoblue" title="只影响这一条需求，不会改动同 TB 执行人的其他需求">手动指定</ArcoTag>}
+            {detail.manualOwner && <ArcoButton type="text" size="small" disabled={busy || suppressed} title={suppressed ? "已排除需求不会推送；请先撤销判定" : undefined} onClick={() => void onAct(async () => {
+              const result = await clearOwner(detail.id);
+              return `已恢复默认负责人（${pipelineLabel("owner", result.ownerState)}）${result.status === "queued" ? "，Base 推送已排队" : "；等待默认负责人映射"}`;
+            }, detail.id, (row) => ({
+              ...row,
+              manualOwner: null,
+              pipeline: { ...row.pipeline, owner: row.executorName ? "pending_mapping" : "not_required" },
+            }))} htmlType="button">恢复默认负责人</ArcoButton>}
+          </ArcoSpace>
+          <ArcoSpace size={6} align="center" wrap className="req-collaborators-row">
+            <ArcoTypography.Text type="secondary">关联参与人</ArcoTypography.Text>
+            {collaborators.length > 0
+              ? collaborators.map((person) => (
+                  <ArcoTag key={person.feishuUserId} size="small" color="arcoblue">{person.name ?? person.feishuUserId}</ArcoTag>
+                ))
+              : <span className="subtle-text">未设置</span>}
+            {!suppressed && (
+              <ArcoButton type="text" size="mini" htmlType="button" disabled={busy} onClick={() => setOwnerPickerOpen(true)}>
+                {collaborators.length > 0 ? "调整" : "添加参与人"}
+              </ArcoButton>
+            )}
+          </ArcoSpace>
+        </div>
         <div role="group" aria-label="需求操作">
           <ArcoSpace size={8} wrap>
             <ArcoButton htmlType="button" aria-expanded={ownerPickerOpen} aria-controls={ownerEditorId} onClick={() => setOwnerPickerOpen((open) => !open)} disabled={busy || suppressed} type="primary" size="small">{suppressed ? "分配 / 变更负责人（已排除）" : "分配 / 变更负责人"}</ArcoButton>
@@ -2731,14 +2831,42 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
       </div>
       <p className="detail-note req-summary-guidance">{guidance}</p>
       {ownerPickerOpen && !suppressed && <div className="detail-owner-editor" id={ownerEditorId}>
-        <p className="detail-note" style={{ marginTop: 0, marginBottom: 8 }}>只修改当前这一条需求的负责人，不会改动同 TB 执行人名下的其他需求或全局映射；保存后重新排队 Base 推送。{detail.manualOwner ? "点击「恢复默认负责人」可回到 TB 执行人映射。" : ""}</p>
-        <FeishuUserPicker key={detail.id} disabled={busy} saveLabel={ownerSaveLabel} onMap={async (user) => {
-          const ok = await onAct(async () => {
-            const result = await setOwner(detail.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
-            return `${user.name} 负责人已${ownerMapped ? "变更" : "分配"}（${pipelineLabel("owner", result.ownerState)}），推送已排队`;
-          }, detail.id);
-          if (ok) setOwnerPickerOpen(false);
-        }} />
+        <div className="detail-owner-section">
+          <div className="detail-owner-section-title">主责人（单选）</div>
+          <p className="detail-note" style={{ marginTop: 0, marginBottom: 8 }}>只修改当前这一条需求的负责人，不会改动同 TB 执行人名下的其他需求或全局映射；保存后重新排队 Base 推送。{detail.manualOwner ? "点击「恢复默认负责人」可回到 TB 执行人映射。" : ""}</p>
+          <FeishuUserPicker key={detail.id} disabled={busy} saveLabel={ownerSaveLabel} onMap={async (user) => {
+            let nextOwnerState: RequirementSummary["pipeline"]["owner"] = "manually_mapped";
+            const ok = await onAct(async () => {
+              const result = await setOwner(detail.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
+              nextOwnerState = result.ownerState as RequirementSummary["pipeline"]["owner"];
+              return `${user.name} 负责人已${ownerMapped ? "变更" : "分配"}（${pipelineLabel("owner", result.ownerState)}），推送已排队`;
+            }, detail.id, (row) => ({
+              ...row,
+              ownerName: user.name,
+              manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: new Date().toISOString() },
+              pipeline: { ...row.pipeline, owner: nextOwnerState },
+            }));
+            if (ok) setOwnerPickerOpen(false);
+          }} />
+        </div>
+        <div className="detail-owner-section detail-collaborators-section">
+          <div className="detail-owner-section-title">关联参与人（多选，将同步至 Base 接收飞书通知）</div>
+          <FeishuCollaboratorsPicker
+            key={`collab-${detail.id}`}
+            disabled={busy}
+            initialValue={collaborators}
+            onSave={async (nextCollaborators) => {
+              let savedList = nextCollaborators;
+              await onAct(async () => {
+                const result = await setCollaborators(detail.id, nextCollaborators);
+                savedList = result.collaborators;
+                return savedList.length > 0
+                  ? `已保存 ${savedList.length} 位关联参与人，Base 推送已排队`
+                  : "已清空关联参与人，Base 推送已排队";
+              }, detail.id, (row) => ({ ...row, collaborators: savedList }));
+            }}
+          />
+        </div>
       </div>}
     </ArcoCard>
 
@@ -2965,7 +3093,7 @@ function isRowActionTarget(target: EventTarget | null): boolean {
 const SOURCE_TAG_COLORS: Record<RequirementSourceKind, string> = { base_form: "arcoblue", chat_paste: "purple", web_manual: "orange" };
 const BADGE_TAG_COLOR = (className: string) => className === "status-danger" ? "red" : className === "status-warning" ? "orange" : "gray";
 
-const RequirementsTable = memo(function RequirementsTable({ rows, loading, showSource = true, showPool = false, emptyState, onOpen, onAssign, onDelete }: { rows: RequirementSummary[]; loading: boolean; showSource?: boolean; showPool?: boolean; emptyState?: { title: string; description: string }; onOpen: (row: RequirementSummary) => void; onAssign: (row: RequirementSummary) => void; onDelete?: (row: RequirementSummary) => void }) {
+const RequirementsTable = memo(function RequirementsTable({ rows, loading, showSource = true, showPool = false, lastOpenedRowId, emptyState, onOpen, onAssign, onDelete }: { rows: RequirementSummary[]; loading: boolean; showSource?: boolean; showPool?: boolean; lastOpenedRowId?: string | null; emptyState?: { title: string; description: string }; onOpen: (row: RequirementSummary) => void; onAssign: (row: RequirementSummary) => void; onDelete?: (row: RequirementSummary) => void }) {
   const columns = useMemo(() => [
     {
       title: "需求标题",
@@ -2995,12 +3123,15 @@ const RequirementsTable = memo(function RequirementsTable({ rows, loading, showS
     {
       title: "负责人",
       dataIndex: "executorName",
-      width: 170,
+      width: 190,
       render: (_value: unknown, row: RequirementSummary) => {
         const owner = requirementOwnerView(row);
+        const collabCount = row.collaborators?.length ?? 0;
+        const collabNames = (row.collaborators ?? []).map((item) => item.name ?? item.feishuUserId).join("、");
         return <ArcoButton type="text" size="small" className="owner-cell-button" title={owner.unassigned ? "分配负责人" : "变更负责人"}
           onClick={(event) => { event.stopPropagation(); onAssign(row); }} htmlType="button">
           <OwnerBadge owner={owner} />
+          {collabCount > 0 && <ArcoTag size="small" color="arcoblue" title={`关联参与人：${collabNames}`}>+{collabCount}</ArcoTag>}
           <span className="owner-cell-edit">{owner.unassigned ? "分配" : "变更"}</span>
         </ArcoButton>;
       },
@@ -3049,9 +3180,10 @@ const RequirementsTable = memo(function RequirementsTable({ rows, loading, showS
     const owner = requirementOwnerView(row);
     const suppressed = requirementProcessingState(row) !== "active";
     const sourceKind = showSource ? requirementSourceKind(row) : null;
+    const isLastViewed = Boolean(lastOpenedRowId && row.id === lastOpenedRowId);
     // 非默认来源在行首加 3px 竖色条，扫视时比 chip 更快；TB 行不加，避免整屏噪音。
-    return `req-row${owner.unassigned ? " is-pending-owner" : ""}${sourceKind ? ` is-source-${sourceKind}` : ""}${suppressed ? " is-suppressed" : ""}`;
-  }, [showSource]);
+    return `req-row${owner.unassigned ? " is-pending-owner" : ""}${sourceKind ? ` is-source-${sourceKind}` : ""}${suppressed ? " is-suppressed" : ""}${isLastViewed ? " is-last-viewed" : ""}`;
+  }, [showSource, lastOpenedRowId]);
 
   // 首屏加载骨架屏；空态保留表头（Arco Pro 2.0 Search Table 规范）。
   if (loading && !rows.length) return <SkeletonTableRows rows={6} columns={6} />;

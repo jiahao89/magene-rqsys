@@ -694,3 +694,45 @@ test("撤销人工负责人时显式清空 Base 执行人，普通空负责人�
   await adapter.push({ ...base, clearOwner: true, idempotencyKey: "p:r:v3" });
   assert.deepEqual(fake.row()?.fields["执行人"], []);
 });
+
+test("关联参与人写入 Base 多人字段，缺列 1254045 时记入 omittedFields 不阻断主推送", async () => {
+  const fake = fakeBase({ recordId: "record-1", fields: { "TB需求ID": "r", "需求平台ID": "RQ-000001" } });
+  const adapter = new FeishuBasePushAdapter(fake.client, {
+    requirementId: "TB需求ID", platformRequirementId: "需求平台ID", owner: "执行人", collaborators: "关联参与人",
+    source: { title: "标题" }, ai: {}, pm: [],
+  });
+  const base = {
+    projectId: "p", requirementId: "r", platformRequirementId: "RQ-000001",
+    requirementDbId: "11111111-2222-4333-8444-555555555555", title: "Title", owner: null,
+    sourceVersion: 2, substantiveChanged: false, idempotencyKey: "p:r:collab-1",
+  };
+  const result = await adapter.push({
+    ...base,
+    collaborators: [{ userId: "ou_a", idType: "open_id" }, { userId: "ou_b", idType: "open_id" }],
+    syncCollaborators: true,
+  });
+  assert.deepEqual(fake.row()?.fields["关联参与人"], [{ id: "ou_a" }, { id: "ou_b" }]);
+  assert.equal(result.omittedFields.length, 0);
+
+  // 目标 Base 尚未建「关联参与人」列时，1254045 记入 omittedFields，不抛错。
+  const missingClient = {
+    ...fake.client,
+    async update(recordId: string, fields: Record<string, unknown>, options?: { userIdType?: "open_id" | "user_id" | "union_id" }) {
+      if ("关联参与人" in fields) {
+        throw new FeishuApiError("api", "record update", undefined, 1254045);
+      }
+      return fake.client.update(recordId, fields, options);
+    },
+  };
+  const missingAdapter = new FeishuBasePushAdapter(missingClient, {
+    requirementId: "TB需求ID", platformRequirementId: "需求平台ID", owner: "执行人", collaborators: "关联参与人",
+    source: { title: "标题" }, ai: {}, pm: [],
+  });
+  const missingResult = await missingAdapter.push({
+    ...base,
+    collaborators: [{ userId: "ou_a", idType: "open_id" }],
+    syncCollaborators: true,
+  });
+  assert.equal(missingResult.recordId, "record-1");
+  assert.equal(missingResult.omittedFields.some((item) => item.field === "关联参与人" && item.reason === "field_not_in_base"), true);
+});

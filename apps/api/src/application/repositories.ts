@@ -6,7 +6,7 @@
 import type { AuditEventRecord, BasePushRunRecord, BatchState, AnalysisRunRecord, FunctionModuleEntry, ModuleDictionaryVersionRecord, PersonMappingRecord, PmSnapshotRecord, PipelineJobRecord, PipelineJobType, PriorityLevel, PriorityRuleVersionRecord, SourceConfigRecord, SourceSnapshotRecord, SyncBatchRecord, SyncItemAction, SyncItemRecord, SyncTrigger, FeishuIdType, AudienceLevel, RiceDraftRecord, KanoEvidenceVersion, KanoRunRecord, RequirementScoreVersionRecord, SourcePool } from "../domain/persistence.js";
 import type { AnalysisState, OwnerState, PullState, PushState } from "../domain/workflow.js";
 import type { ResolvedSourceConfigUpdate } from "../contracts/source.js";
-import type { RequirementManualOwner, RequirementRecord, RequirementPriorityOverride, RequirementAnalysisContext, BaseFormRequirementInput, RequirementAssessmentRecord, RequirementPrdPromptRecord } from "../domain/persistence.js";
+import type { RequirementCollaborator, RequirementManualOwner, RequirementRecord, RequirementPriorityOverride, RequirementAnalysisContext, BaseFormRequirementInput, RequirementAssessmentRecord, RequirementPrdPromptRecord } from "../domain/persistence.js";
 import type { TeamPersonBindingInput, TeamPersonRecord } from "../domain/team-directory.js";
 
 export type AuditEventInput = Omit<AuditEventRecord, "entityId">;
@@ -662,6 +662,8 @@ export interface RequirementQueryRepository {
   releaseManualOwner(requirementId: string, state: OwnerState, auditEvent?: AuditEventInput): Promise<void>;
   // 记录最近一次成功推送写入 Base 的负责人，用于下一次"负责人变更"判断。
   markLastPushedOwner(requirementId: string, owner: { feishuUserId: string; feishuIdType: FeishuIdType } | null): Promise<void>;
+  // 设置需求的关联参与人（除主责人外的多人协同名单）；与审计同事务提交。
+  setCollaborators?(requirementId: string, collaborators: RequirementCollaborator[], auditEvent?: AuditEventInput): Promise<RequirementRecord | null>;
   // 疑似重复：查询同标题链接（仅详情使用）。
   listDuplicates(requirementId: string): Promise<Array<{ id: string; title: string; teambitionRequirementId: string }>>;
   /**

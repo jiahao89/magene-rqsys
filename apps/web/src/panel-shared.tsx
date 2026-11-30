@@ -3,7 +3,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert as ArcoAlert, Badge as ArcoBadge, Button as ArcoButton, Card as ArcoCard, Result as ArcoResult, Select as ArcoSelect, Space as ArcoSpace, Tabs as ArcoTabs, Tag as ArcoTag } from "@arco-design/web-react";
 import { RefreshCw } from "lucide-react";
-import { ApiError, isAbortError, listMappings, type FeishuUserSelection, type PublishStatus, type RequirementPool } from "./api";
+import { ApiError, isAbortError, listMappings, type FeishuUserSelection, type PublishStatus, type RequirementCollaborator, type RequirementPool } from "./api";
 import { ConfirmModal } from "./confirm-modal";
 import { stateLabel } from "./state-labels";
 
@@ -214,6 +214,98 @@ export function FeishuUserPicker({ disabled, onMap, saveLabel = "保存负责人
           />
           <ArcoButton type="primary" htmlType="button" size="small" onClick={() => void save()} disabled={disabled || !selected || saving}>
             {saving ? "保存中…" : saveLabel}
+          </ArcoButton>
+        </ArcoSpace>}
+  </div>;
+}
+
+export function FeishuCollaboratorsPicker({
+  disabled,
+  initialValue,
+  onSave,
+}: {
+  disabled: boolean;
+  initialValue: RequirementCollaborator[];
+  onSave: (collaborators: RequirementCollaborator[]) => Promise<void>;
+}) {
+  const [people, setPeople] = useState<FeishuUserSelection[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => initialValue.map((item) => item.feishuUserId));
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setSelectedIds(initialValue.map((item) => item.feishuUserId));
+  }, [initialValue]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void listMappings(undefined, controller.signal)
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        const seen = new Map<string, FeishuUserSelection>();
+        for (const row of rows) {
+          if (!row.feishuUserId || !row.teambitionDisplayName || seen.has(row.feishuUserId)) continue;
+          seen.set(row.feishuUserId, {
+            feishuUserId: row.feishuUserId,
+            feishuIdType: row.feishuIdType,
+            name: row.teambitionDisplayName,
+          });
+        }
+        setPeople([...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN")));
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted || isAbortError(cause)) return;
+        setLoadError(cause instanceof ApiError ? errorText(cause) : "无法读取人员名单，请刷新后重试。");
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => { controller.abort(); };
+  }, []);
+
+  const optionById = new Map<string, RequirementCollaborator>();
+  for (const item of initialValue) {
+    optionById.set(item.feishuUserId, item);
+  }
+  for (const person of people) {
+    optionById.set(person.feishuUserId, {
+      feishuUserId: person.feishuUserId,
+      feishuIdType: person.feishuIdType,
+      name: person.name,
+    });
+  }
+  const options = [...optionById.values()]
+    .sort((a, b) => (a.name ?? a.feishuUserId).localeCompare(b.name ?? b.feishuUserId, "zh-Hans-CN"))
+    .map((item) => ({ label: item.name ?? item.feishuUserId, value: item.feishuUserId }));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const resolved = selectedIds
+        .map((id) => optionById.get(id))
+        .filter((item): item is RequirementCollaborator => Boolean(item));
+      await onSave(resolved);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <div className="feishu-user-picker">
+    {loadError
+      ? <ArcoAlert type="error" showIcon role="alert" content={loadError} />
+      : <ArcoSpace size={8} wrap className="feishu-user-search">
+          <ArcoSelect
+            mode="multiple"
+            allowClear
+            aria-label="选择关联参与人"
+            value={selectedIds}
+            disabled={disabled || loading || saving}
+            onChange={(value: string[]) => setSelectedIds(Array.isArray(value) ? value : [])}
+            style={{ minWidth: 260, maxWidth: 460 }}
+            placeholder={loading ? "正在读取人员…" : options.length ? "可多选关联参与人（将同步至 Base 接收通知）" : "名单为空，请先在「组内人员」绑定飞书账号"}
+            options={options}
+          />
+          <ArcoButton type="primary" htmlType="button" size="small" onClick={() => void save()} disabled={disabled || saving}>
+            {saving ? "保存中…" : "保存关联参与人"}
           </ArcoButton>
         </ArcoSpace>}
   </div>;

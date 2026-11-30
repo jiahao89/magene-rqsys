@@ -681,7 +681,7 @@ describe("RequirementsPanel (ticket 17)", () => {
     const summary = screen.getByLabelText("评分与优先级摘要");
     expect(within(summary).getByText("6.40")).toBeInTheDocument();
     expect(within(summary).getByText("P3")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /返回需求池/ }).closest(".req-summary-backbar")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /返回需求池/ }).closest(".req-detail-sticky-bar")).not.toBeNull();
     expect(screen.getByText("AI 评分与优先级")).toBeInTheDocument();
     expect(screen.queryByText("AI 分析与建议")).not.toBeInTheDocument();
     expect(screen.getByText("U · 用户价值")).toBeInTheDocument();
@@ -3478,5 +3478,117 @@ describe("Wave 1 frontend hardening regressions", () => {
 
     fireEvent.click(within(screen.getByRole("group", { name: "PM 一键定级" })).getByRole("button", { name: "P0" }));
     await waitFor(() => expect(triagePayload).toEqual({ priority: "P0", costTier: null, reason: "PM 一键定级" }));
+  });
+
+  it("saves collaborators via PUT /api/requirements/:id/collaborators and updates list row immediately on quick back after owner assignment", async () => {
+    let collabPayload: unknown = null;
+    let detailFetchCount = 0;
+    let resolveDelayedSilentRefresh: ((value: Response) => void) | undefined;
+    const baseReq: Record<string, unknown> = {
+      id: "req-collab-1",
+      platformRequirementId: "RQ-000777",
+      sourceRequirementId: "tb-collab-1",
+      sourceType: "teambition",
+      sourceChannel: null,
+      title: "蓝牙心率协同需求",
+      description: "需要多模块协同",
+      productModel: null,
+      requirementType: null,
+      constraintNotes: null,
+      supplementUrl: null,
+      intakeModule: null,
+      audience: { tags: [], confirmed: false, version: 0 },
+      sourceVersion: 1,
+      pipeline: { pull: "synced", analysis: "analyzed", owner: "pending_mapping", push: "pending" },
+      processingState: "active",
+      pool: "product",
+      ownerName: null,
+      manualOwner: null,
+      collaborators: [{ feishuUserId: "ou_a", feishuIdType: "open_id", name: "张三" }],
+      updatedAt: "2026-11-30T01:00:00.000Z",
+      source: {},
+      analysis: null,
+      analyses: [],
+      baseRecordId: null,
+    };
+
+    let currentReq = { ...baseReq };
+
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path.startsWith("/api/requirements/source-counts")) return jsonOk({ teambition: 1, web_manual: 0, base_form: 0, chat_paste: 0, all: 1 });
+      if (path.startsWith("/api/requirements?")) return jsonOk({ items: [baseReq], nextCursor: null });
+      if (path === "/api/team/people") return jsonOk({ items: [{ name: "张三" }, { name: "李四" }] });
+      if (path === "/api/mappings") {
+        return jsonOk({
+          items: [
+            { id: "m1", teambitionUserId: "tb1", teambitionDisplayName: "张三", feishuUserId: "ou_a", feishuIdType: "open_id", matchMethod: "manual", createdBy: "u1", updatedAt: "2026-11-30T00:00:00.000Z" },
+            { id: "m2", teambitionUserId: "tb2", teambitionDisplayName: "李四", feishuUserId: "ou_b", feishuIdType: "open_id", matchMethod: "manual", createdBy: "u1", updatedAt: "2026-11-30T00:00:00.000Z" },
+          ],
+        });
+      }
+      if (path === "/api/requirements/req-collab-1/collaborators" && init?.method === "PUT") {
+        collabPayload = JSON.parse(String(init.body));
+        currentReq = { ...currentReq, collaborators: (collabPayload as { collaborators: unknown[] }).collaborators };
+        return jsonOk({
+          requirementId: "req-collab-1",
+          collaborators: currentReq.collaborators,
+          status: "queued",
+        });
+      }
+      if (path === "/api/requirements/req-collab-1/owner" && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as { feishuUserId: string; feishuIdType: "open_id"; tbDisplayName: string };
+        currentReq = {
+          ...currentReq,
+          ownerName: body.tbDisplayName,
+          manualOwner: { feishuUserId: body.feishuUserId, feishuIdType: body.feishuIdType, name: body.tbDisplayName, assignedAt: "2026-11-30T02:00:00.000Z" },
+          pipeline: { ...(currentReq.pipeline as Record<string, string>), owner: "manually_mapped" },
+        };
+        return jsonOk({ requirementId: "req-collab-1", ownerState: "manually_mapped", status: "queued" });
+      }
+      if (path === "/api/requirements/req-collab-1") {
+        detailFetchCount += 1;
+        // 模拟分配负责人后的静默详情刷新在途（尚未返回），用户立刻点「返回需求池」。
+        if (detailFetchCount === 3) {
+          return new Promise<Response>((resolve) => { resolveDelayedSilentRefresh = resolve; });
+        }
+        return jsonOk(currentReq);
+      }
+      return jsonOk({ items: [], nextCursor: null });
+    });
+
+    document.documentElement.scrollTop = 320;
+    render(<RequirementsPanel onRefresh={() => undefined} />);
+    const rowTitle = await screen.findByText("蓝牙心率协同需求");
+    // 列表行展示关联参与人 +1 徽标
+    expect(screen.getByText("+1")).toBeInTheDocument();
+
+    fireEvent.click(rowTitle);
+    expect(await screen.findByText("关联参与人")).toBeInTheDocument();
+    expect(screen.getByText("张三")).toBeInTheDocument();
+
+    // 打开编辑区，保存关联参与人
+    fireEvent.click(screen.getByRole("button", { name: "分配 / 变更负责人" }));
+    const saveCollabBtn = await screen.findByRole("button", { name: "保存关联参与人" });
+    fireEvent.click(saveCollabBtn);
+    await waitFor(() => expect(collabPayload).toEqual({
+      collaborators: [{ feishuUserId: "ou_a", feishuIdType: "open_id", name: "张三" }],
+    }));
+
+    // 分配主责人（触发静默详情刷新但尚未返回）→ 立即点「返回需求池」
+    await chooseArcoOption("选择负责人", "李四");
+    fireEvent.click(screen.getByRole("button", { name: /保存负责人/ }));
+    await waitFor(() => expect(detailFetchCount).toBe(3));
+    fireEvent.click(screen.getByRole("button", { name: /返回需求池/ }));
+
+    // 即使静默详情刷新尚未返回，列表行已通过乐观更新显示新负责人「李四」，不再停留在「待分配」！
+    expect(await screen.findByText("蓝牙心率协同需求")).toBeInTheDocument();
+    expect(screen.getByText("李四")).toBeInTheDocument();
+    expect(document.documentElement.scrollTop).toBe(320);
+
+    // 清理挂起的 promise，避免 vitest 告警
+    if (resolveDelayedSilentRefresh) {
+      resolveDelayedSilentRefresh(jsonOk(currentReq));
+    }
   });
 });

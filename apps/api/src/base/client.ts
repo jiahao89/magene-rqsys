@@ -66,6 +66,8 @@ export interface BaseFieldMap {
   requirementId: string;
   platformRequirementId?: string;
   owner: string;
+  /** 可选多人字段（默认「关联参与人」）；目标 Base 未建该列时按 1254045 记入 omittedFields，不阻断推送。 */
+  collaborators?: string;
   source: Record<string, string>;
   ai: Record<string, string>;
   pm: string[];
@@ -133,6 +135,10 @@ export interface BasePushInput {
    * 其余空负责人场景保持旧语义——不写该字段，避免未被映射的 TB 执行人抹掉 PM 手工负责人。
    */
   clearOwner?: boolean;
+  /** 关联参与人（除主责人外的多人协同名单）；独立请求写入 Base 多人字段，避免与负责人 user_id_type 冲突。 */
+  collaborators?: Array<{ userId: string; idType: "open_id" | "user_id" | "union_id" }>;
+  /** 显式同步关联参与人（含清空为 [] 时也写回 Base）。 */
+  syncCollaborators?: boolean;
   sourceVersion: number;
   pushedAt?: string;
   substantiveChanged: boolean;
@@ -166,7 +172,7 @@ export interface PmSnapshotWriter {
 export interface OmittedField {
   field: string;
   value: string;
-  reason: "not_in_base_select_options" | "category_omitted_by_policy" | "field_not_in_base" | "notification_write_failed";
+  reason: "not_in_base_select_options" | "category_omitted_by_policy" | "field_not_in_base" | "notification_write_failed" | "collaborators_write_failed";
 }
 
 export interface BasePushResult {
@@ -395,6 +401,44 @@ export class FeishuBasePushAdapter {
     }
     // 每次尝试要么成功并置 record，要么抛出；这里只用于让类型收窄。
     if (!record) throw new Error("Base business write did not complete");
+
+    // 关联参与人（多人字段）独立请求写入：避免与负责人/收件人 user_id_type 冲突，且缺列（1254045）时不阻断主推送。
+    const collaboratorsField = this.fields.collaborators;
+    const collaborators = input.collaborators ?? [];
+    if (collaboratorsField && (collaborators.length > 0 || input.syncCollaborators === true)) {
+      try {
+        if (collaborators.length === 0) {
+          record = await this.client.update(record.recordId, { [collaboratorsField]: [] });
+        } else {
+          const primaryIdType = collaborators[0]!.idType;
+          const sameType = collaborators.filter((item) => item.idType === primaryIdType);
+          const mismatched = collaborators.filter((item) => item.idType !== primaryIdType);
+          record = await this.client.update(
+            record.recordId,
+            { [collaboratorsField]: sameType.map((item) => ({ id: item.userId })) },
+            { userIdType: primaryIdType },
+          );
+          for (const skipped of mismatched) {
+            omittedFields.push({ field: collaboratorsField, value: skipped.userId, reason: "collaborators_write_failed" });
+          }
+        }
+      } catch (error) {
+        if (isFieldNotFound(error)) {
+          omittedFields.push({
+            field: collaboratorsField,
+            value: collaborators.map((item) => item.userId).join(","),
+            reason: "field_not_in_base",
+          });
+        } else {
+          omittedFields.push({
+            field: collaboratorsField,
+            value: "collaborators field was not written",
+            reason: "collaborators_write_failed",
+          });
+        }
+      }
+    }
+
     if (!fields || !notification) return record;
 
     // 第二次写入只有通知字段，人员字段只剩收件人：整个请求用它显式声明的类型。

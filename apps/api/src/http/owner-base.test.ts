@@ -232,3 +232,34 @@ test("push API permits Q1 empty-owner push when owner state is pending_mapping",
   assert.deepEqual(await response.json(), { requirementId: "req-1", status: "queued" });
   assert.equal((h.queued() as { jobType: string }).jobType, "base_push");
 });
+
+test("PUT /api/requirements/:id/collaborators deduplicates collaborators, persists, and queues Base push", async () => {
+  const h = deps();
+  let saved: unknown = null;
+  const repositories = h.dependencies.repositories as unknown as { requirements: Record<string, unknown> };
+  const base = await (repositories.requirements.get as () => Promise<RequirementRecord | null>)();
+  repositories.requirements.setCollaborators = async (_id: string, collaborators: unknown[]) => {
+    saved = collaborators;
+    return { ...base!, collaborators };
+  };
+  const response = await handleApiRequest(new Request("http://localhost/api/requirements/req-1/collaborators", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      collaborators: [
+        { feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" },
+        { feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" },
+        { feishuUserId: "ou_2", feishuIdType: "open_id", name: "李四" },
+      ],
+    }),
+  }), h.dependencies);
+  assert.equal(response.status, 200);
+  assert.deepEqual(saved, [
+    { feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" },
+    { feishuUserId: "ou_2", feishuIdType: "open_id", name: "李四" },
+  ]);
+  const queued = h.queued() as { jobType: string; payload: Record<string, unknown> };
+  assert.equal(queued.jobType, "base_push");
+  assert.equal(queued.payload.syncCollaborators, true);
+  assert.equal(queued.payload.collaboratorsChanged, true);
+});

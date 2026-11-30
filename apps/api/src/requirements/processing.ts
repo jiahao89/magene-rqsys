@@ -435,8 +435,13 @@ export function createRequirementWorkflow(deps: RequirementWorkflowDeps) {
       const idempotencyKey = typeof job.payload.idempotencyKey === "string"
         ? job.payload.idempotencyKey
         : basePushIdempotencyKey(requirementId, requirement.sourceVersion, latestAnalysis?.analysisVersion ?? 0);
-      // 撤销人工负责人的推送带 clearOwner：Base「执行人」必须显式清空（普通空负责人不写该字段）。
-      const outcome = await service.pushRequirement(requirementId, idempotencyKey, job.payload.clearOwner === true ? { clearOwner: true } : undefined);
+      // 撤销人工负责人的推送带 clearOwner；关联参与人变更带 syncCollaborators / collaboratorsChanged。
+      const pushOptions = {
+        ...(job.payload.clearOwner === true ? { clearOwner: true } : {}),
+        ...(job.payload.syncCollaborators === true ? { syncCollaborators: true } : {}),
+        ...(job.payload.collaboratorsChanged === true ? { collaboratorsChanged: true } : {}),
+      };
+      const outcome = await service.pushRequirement(requirementId, idempotencyKey, Object.keys(pushOptions).length > 0 ? pushOptions : undefined);
       // 推送期间内容前进（例如 A→B→A 的竞态）：本次推的是旧版本，为当前版本补一次入队。
       try {
         await enqueueSupersededPush(deps, requirementId, requirement.sourceVersion, typeof job.payload.actorId === "string" ? job.payload.actorId : null);
