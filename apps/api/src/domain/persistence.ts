@@ -10,6 +10,7 @@ import type {
   PullState,
   PushState,
   RequirementPipelineState,
+  WorkStatus,
 } from "./workflow.js";
 
 export type SyncTrigger = "manual" | "scheduled";
@@ -180,6 +181,9 @@ export interface RequirementRecord {
    */
   deletedAt?: string | null;
   deletedBy?: string | null;
+  /** PRD-40 (0038)：平台内 7 态业务处理状态；缺省视为 pending_analysis。 */
+  workStatus?: WorkStatus;
+  workStatusUpdatedAt?: string | null;
   /** V02-T26：人工优先级覆盖；缺省/为空表示未覆盖（effectivePriority 回退到当前评分版本 priority）。 */
   priorityOverride?: RequirementPriorityOverride | null;
   /** 列表查询投影：当前评分版本（requirements.current_score_version_id）的 priority；非持久化字段。 */

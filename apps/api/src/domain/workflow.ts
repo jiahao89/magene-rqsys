@@ -12,6 +12,48 @@ export type OwnerState =
 export type PushState = "pending" | "running" | "pushed" | "failed";
 export type BatchState = "running" | "succeeded" | "partial_failure" | "failed";
 
+/** PRD-40 (0038)：RQ-Sys 平台内 7 态业务处理状态，独立于技术流水线状态与飞书 Base。 */
+export const WORK_STATUS_VALUES = [
+  "pending_analysis",
+  "analyzing",
+  "deferred",
+  "analysis_done",
+  "in_development",
+  "dev_done",
+  "launched",
+] as const;
+
+export type WorkStatus = (typeof WORK_STATUS_VALUES)[number];
+
+const WORK_STATUS_SET = new Set<string>(WORK_STATUS_VALUES);
+
+const WORK_STATUS_GROUP_ALIASES: Record<string, readonly WorkStatus[]> = {
+  analyzing_group: ["pending_analysis", "analyzing"],
+  executing_group: ["analysis_done", "in_development", "dev_done"],
+  implemented_group: ["launched"],
+};
+
+export function isWorkStatus(value: unknown): value is WorkStatus {
+  return typeof value === "string" && WORK_STATUS_SET.has(value);
+}
+
+/** 解析列表查询参数 workStatus：支持单值、逗号分隔多值或看板分组别名；含非法值时返回 null。 */
+export function expandWorkStatusFilter(raw: string): WorkStatus[] | null {
+  const parts = raw.split(",").map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const expanded = new Set<WorkStatus>();
+  for (const part of parts) {
+    const group = WORK_STATUS_GROUP_ALIASES[part];
+    if (group) {
+      for (const status of group) expanded.add(status);
+      continue;
+    }
+    if (!isWorkStatus(part)) return null;
+    expanded.add(part);
+  }
+  return [...expanded];
+}
+
 export interface RequirementPipelineState {
   pull: PullState;
   analysis: AnalysisState;

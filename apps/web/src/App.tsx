@@ -1,15 +1,13 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Activity, ArrowDownToLine, ArrowRight, Blocks, BookOpen, Building2, Check, CircleAlert, CircleHelp, Clock3, Database, FolderSync, Gauge, GitBranch, Layers3, ListChecks, LoaderCircle, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
-import { Alert as ArcoAlert, Badge as ArcoBadge, Breadcrumb as ArcoBreadcrumb, Button as ArcoButton, Card as ArcoCard, Collapse as ArcoCollapse, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Layout as ArcoLayout, Menu as ArcoMenu, Progress as ArcoProgress, Result as ArcoResult, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
-import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listRequirements, listSources, onUnauthorized, publishPriorityRule, runSync, type BatchSummary, type MyRequirementCounts, type OverviewMetrics, type PriorityRuleVersion, type RequirementSummary, type SourceConfig, type SyncExecutionMode } from "./api";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Activity, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
+import { Alert as ArcoAlert, Badge as ArcoBadge, Breadcrumb as ArcoBreadcrumb, Button as ArcoButton, Card as ArcoCard, Collapse as ArcoCollapse, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Layout as ArcoLayout, Menu as ArcoMenu, Progress as ArcoProgress, Radio as ArcoRadio, Result as ArcoResult, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
+import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listSources, onUnauthorized, publishPriorityRule, runSync, type BatchSummary, type MonthlyNewPoint, type MyRequirementCounts, type OverviewMetrics, type OwnerFlowRow, type PriorityRuleVersion, type RequirementPool, type SourceConfig, type SyncExecutionMode } from "./api";
 import { CACHE_KEYS, invalidateQueryCache } from "./cache";
 import { API_ERROR_TEXT, PanelErrorBoundary, PublishStatusChip, type LoadState } from "./panel-shared";
 import { SkeletonBlock, SkeletonCards, SkeletonTableRows } from "./skeleton";
-import { AiStatusCard } from "./overview-ai";
 import { readRequirementDeepLink } from "./deep-link";
 import { readWorkbenchPage, readWorkbenchRoute, workbenchUrl, type WorkbenchPage, type WorkbenchTab } from "./workbench-routing";
 import type { RequirementListFilters } from "./requirements-url";
-import { requirementDisplayId } from "./requirement-view";
 import { stateLabel } from "./state-labels";
 import { checkScheduleHealth, describeCountdown, formatInZone, nextRunAt, type WeeklySchedule } from "./schedule";
 
@@ -26,8 +24,6 @@ const GuidePanel = lazy(() => import("./pages/guide-page"));
 const SopPanel = lazy(() => import("./pages/sop-page"));
 
 type Batch = BatchSummary;
-// 与列表接口的 DTO 保持同一类型：此前这里复制了一份更窄的本地结构，字段一旦分叉就会在运行时才暴露。
-type Requirement = RequirementSummary;
 type Page = WorkbenchPage;
 type Theme = "light" | "dark";
 
@@ -208,8 +204,9 @@ function App() {
   const [health, setHealth] = useState<LoadState>("loading");
   const [sources, setSources] = useState<SourceConfig[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
-  const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [dashboardPool, setDashboardPool] = useState<RequirementPool>("product");
+  const [dashboardMonths, setDashboardMonths] = useState<6 | 12>(6);
   const [error, setError] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -304,28 +301,24 @@ function App() {
   // 订阅全局 401 会话失效事件：展示重新登录引导并暂停后台 5 秒轮询。
   useEffect(() => onUnauthorized(() => setSessionExpired(true)), []);
 
-  // 总览数据单波并行拉取（消除 health → sources → 3x endpoints 串行瀑布），由实际结果推导连接状态。
+  // 首页需求看板数据拉取：聚焦看板指标与统计，支持产品池/集团池与近 6/12 个月切换。
   const loadData = useCallback(async (force = false) => {
     if (force) invalidateQueryCache(CACHE_KEYS.sources, CACHE_KEYS.myRequirementCounts);
     const version = ++loadVersionRef.current;
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
-    // 轮询刷新时保留已加载状态：每 5 秒闪回“正在检查 API”只会让按钮禁用、数字抖动。
     setHealth((prev) => (prev === "ready" ? "ready" : "loading")); setError(null);
-    const [sourcesResult, batchPage, requirementPage, metricsResult] = await Promise.allSettled([
+    const [sourcesResult, batchPage, metricsResult] = await Promise.allSettled([
       listSources(undefined, force ? controller.signal : undefined),
       listBatches({ limit: 10, signal: controller.signal }),
-      listRequirements({ limit: 25, signal: controller.signal }),
-      getOverviewMetrics(undefined, controller.signal),
+      getOverviewMetrics(undefined, controller.signal, { pool: dashboardPool, months: dashboardMonths }),
     ]);
     if (version !== loadVersionRef.current || controller.signal.aborted) return;
-    const anyFulfilled = [sourcesResult, batchPage, requirementPage, metricsResult].some((r) => r.status === "fulfilled");
-    if (!anyFulfilled || (sourcesResult.status === "rejected" && batchPage.status === "rejected" && requirementPage.status === "rejected")) {
-      const firstFailure = [sourcesResult, batchPage, requirementPage, metricsResult].find((r): r is PromiseRejectedResult => r.status === "rejected");
-      if (firstFailure && isAbortError(firstFailure.reason)) return;
+    if (metricsResult.status === "rejected" && sourcesResult.status === "rejected" && batchPage.status === "rejected") {
+      if (isAbortError(metricsResult.reason)) return;
       setHealth("error");
-      setError(formatApiError(firstFailure?.reason));
+      setError(formatApiError(metricsResult.reason));
       return;
     }
     if (sourcesResult.status === "fulfilled") {
@@ -333,13 +326,12 @@ function App() {
       setSources(sourcesResult.value);
     }
     setBatches(batchPage.status === "fulfilled" ? batchPage.value.items : []);
-    setRequirements(requirementPage.status === "fulfilled" ? requirementPage.value.items : []);
     setMetrics(metricsResult.status === "fulfilled" ? metricsResult.value : null);
     overviewLoadedRef.current = true;
     setHealth("ready");
-  }, []);
+  }, [dashboardPool, dashboardMonths]);
 
-  // 仅在 Sources / SyncRecords 需要来源列表但未加载总览时按需拉取 sources，避免次级深链触发 5 个总览请求。
+  // 仅在 Sources / SyncRecords 需要来源列表但未加载总览时按需拉取 sources，避免次级深链触发总览请求。
   const loadSourcesOnly = useCallback(async (force = false) => {
     if (force) invalidateQueryCache(CACHE_KEYS.sources);
     try {
@@ -354,7 +346,7 @@ function App() {
 
   useEffect(() => {
     if (page === "Overview") {
-      if (!overviewLoadedRef.current) void loadData();
+      void loadData();
     } else if (page === "Sources" || page === "SyncRecords") {
       if (!sourcesLoadedRef.current) void loadSourcesOnly();
     } else {
@@ -420,10 +412,14 @@ function App() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [latestBatch?.status, sessionExpired, refreshBatches]);
-  const counts = { pull: metrics?.pullSynced ?? 0, analysis: metrics?.analysisAnalyzed ?? 0, owner: metrics?.ownerResolved ?? 0, push: metrics?.pushPushed ?? 0, failed: metrics?.failed ?? 0, pushFailed: metrics?.pushFailed ?? 0, pushPending: metrics?.pushPending ?? 0, suppressed: metrics?.suppressed ?? 0 };
+  const counts = { suppressed: metrics?.suppressed ?? 0 };
   const total = metrics?.total ?? 0;
+  const workStatusCounts = metrics?.workStatusCounts ?? null;
+  const monthlyNew = metrics?.monthlyNew ?? [];
+  const ownerFlow = metrics?.ownerFlow ?? [];
   const priority = metrics?.priority ?? null;
   const priorityRule = metrics?.priorityRule ?? null;
+  const targetPoolPage: Page = dashboardPool === "group" ? "GroupRequirements" : "Requirements";
   const priorityCards = [
     { key: "P0", tone: "p0", value: priority?.P0 ?? 0, range: priorityRule?.thresholds ? `≥ ${priorityRule.thresholds.p0}` : "规则未发布" },
     { key: "P1", tone: "p1", value: priority?.P1 ?? 0, range: priorityRule?.thresholds ? `${priorityRule.thresholds.p1}–${(priorityRule.thresholds.p0 - 0.01).toFixed(2)}` : "规则未发布" },
@@ -431,12 +427,43 @@ function App() {
     { key: "P3", tone: "p3", value: priority?.P3 ?? 0, range: priorityRule?.thresholds ? `< ${priorityRule.thresholds.p2}` : "规则未发布" },
   ] as const;
   const priorityGraded = priority ? priority.P0 + priority.P1 + priority.P2 + priority.P3 : null;
-  // 服务端 ownerResolved 已包含 auto_mapped / manually_mapped / not_required，因此 total - counts.owner 精确对应 pending_mapping。
   const kpiItems = [
-    { key: "total", label: "需求总数", value: metrics ? total : null, hint: metrics ? `已排除 ${counts.suppressed} 条，不参与分析与推送` : "全量统计暂不可用", tone: "neutral", icon: Layers3, filters: undefined },
-    { key: "unassigned", label: "待分配负责人", value: metrics ? Math.max(0, total - counts.owner) : null, hint: "分配后自动推送并通知", tone: "warn", icon: UserRoundCheck, filters: { ownerState: "pending_mapping" } },
-    { key: "failed", label: "推送失败", value: metrics ? counts.pushFailed : null, hint: "详情页查看原因并重试", tone: metrics && counts.pushFailed > 0 ? "danger" : "ok", icon: CircleAlert, filters: { push: "failed" } },
-    { key: "pending", label: "待推送", value: metrics ? counts.pushPending : null, hint: "等待写入多维表格", tone: "info", icon: Clock3, filters: { push: "pending" } },
+    {
+      key: "monthlyNew",
+      label: "本月新增需求",
+      value: workStatusCounts ? workStatusCounts.currentMonthNew : null,
+      hint: metrics ? `活跃总数 ${total} 条 · 已排除 ${counts.suppressed} 条` : "全量统计暂不可用",
+      tone: "neutral",
+      icon: Layers3,
+      filters: undefined,
+    },
+    {
+      key: "analyzing",
+      label: "分析中需求",
+      value: workStatusCounts ? workStatusCounts.analyzingGroup : null,
+      hint: workStatusCounts ? `待分析 ${workStatusCounts.pendingAnalysis} · 分析中 ${workStatusCounts.analyzing}` : "含待分析与分析中",
+      tone: "info",
+      icon: Sparkles,
+      filters: { workStatus: "analyzing_group" } as Partial<RequirementListFilters>,
+    },
+    {
+      key: "executing",
+      label: "执行中需求",
+      value: workStatusCounts ? workStatusCounts.executingGroup : null,
+      hint: workStatusCounts ? `分析完成 ${workStatusCounts.analysisDone} · 开发中 ${workStatusCounts.inDevelopment} · 开发完成 ${workStatusCounts.devDone}` : "含分析完成、开发中、开发完成",
+      tone: "warn",
+      icon: Clock3,
+      filters: { workStatus: "executing_group" } as Partial<RequirementListFilters>,
+    },
+    {
+      key: "implemented",
+      label: "已实现需求",
+      value: workStatusCounts ? workStatusCounts.implementedGroup : null,
+      hint: workStatusCounts ? `已上线 ${workStatusCounts.launched} · 暂不处理 ${workStatusCounts.deferred}` : "已上线交付",
+      tone: "ok",
+      icon: Check,
+      filters: { workStatus: "implemented_group" } as Partial<RequirementListFilters>,
+    },
   ] as const;
 
   const renderBrand = () => (
@@ -650,255 +677,144 @@ function App() {
 
                 {page === "Overview" && (
                   <div className="overview-stack">
-                    <div className="workplace-layout">
-                      <div className="workplace-main">
-                        <ArcoCard bordered={false} className="rq-card workplace-banner">
-                          <div className="workplace-banner-head">
-                            <div className="page-heading-copy">
-                              <h1>工作流总览</h1>
-                              <ArcoTypography.Text type="secondary" className="page-heading-subtitle">查看需求同步进度、分析状态与推送健康度；四个处理阶段独立统计、互不阻塞。</ArcoTypography.Text>
-                            </div>
-                            <ArcoSpace size={8} wrap className="heading-actions">
-                              <ArcoButton type="secondary" htmlType="button" onClick={() => void loadData(true)} disabled={health === "loading"}>
-                                <RefreshCw size={14} className={health === "loading" ? "spin" : ""} />刷新
-                              </ArcoButton>
-                              <AdvancedActions busy={busy} health={health} onRunSourceOnly={() => void handleRunSync("source_only")} />
-                              <ArcoButton type="primary" htmlType="button" onClick={() => void handleRunSync()} disabled={busy || health !== "ready"}>
-                                <Play size={14} fill="currentColor" />{busy ? "提交中…" : "立即同步"}
-                              </ArcoButton>
-                            </ArcoSpace>
-                          </div>
-                          <ArcoDivider className="rq-compact-divider" />
-                          <div className="workplace-kpi-grid">
-                            {kpiItems.map((item) => {
-                              const Icon = item.icon;
-                              const disabled = item.value === null;
-                              return (
-                                <div className="workplace-kpi-item" key={item.key}>
-                                  <button
-                                    type="button"
-                                    className={`workplace-kpi-btn is-${item.tone}`}
-                                    disabled={disabled}
-                                    onClick={() => { if (!disabled) setPage("Requirements", item.filters); }}
-                                  >
-                                    <span className="workplace-kpi-icon"><Icon size={22} /></span>
-                                    <span className="workplace-kpi-body">
-                                      <span className="todo-value">
-                                        {item.value === null ? (
-                                          health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic title={item.label} value="—" />
-                                        ) : (
-                                          <ArcoStatistic title={item.label} value={item.value} />
-                                        )}
-                                      </span>
-                                      <span className="todo-hint">{item.hint}</span>
-                                    </span>
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </ArcoCard>
-
-                        <ArcoCard
-                          bordered={false}
-                          className="rq-card priority-grade-panel"
-                            aria-labelledby="priority-grade-heading"
-                            title={
-                              <div className="rq-card-title">
-                                <h2 id="priority-grade-heading">优先级分级</h2>
-                                <ArcoTypography.Text type="secondary" className="rq-card-subtitle">按当前综合评分统计需求数量；点击下钻对应分诊视图</ArcoTypography.Text>
-                              </div>
-                            }
-                            extra={<ArcoTypography.Text type="secondary">{priority ? `${priorityGraded} / ${total} 已分级` : "统计暂不可用"}</ArcoTypography.Text>}
-                          >
-                            <div className="priority-grade-grid" role="group" aria-label="优先级分级统计">
-                              {priorityCards.map((card) => {
-                                const body = (
-                                  <ArcoCard size="small" hoverable={Boolean(priority)} className={`priority-grade-card is-${card.tone}`}>
-                                    <div className="priority-grade-head">
-                                      <ArcoTag size="small" color={PRIORITY_TAG_COLORS[card.tone]}>{card.key}</ArcoTag>
-                                      <ArcoTypography.Text type="secondary" className="rq-caption">{card.range}</ArcoTypography.Text>
-                                    </div>
-                                    <div className="priority-grade-num">
-                                      {priority ? <ArcoStatistic value={card.value} suffix="条需求" /> : health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic value="—" suffix="条需求" />}
-                                    </div>
-                                  </ArcoCard>
-                                );
-                                // 统计可用时下钻到需求池的分诊视图（priority 筛选 + P0→P3 排序）；统计缺失时只展示，不给假链接。
-                                return priority
-                                  ? <a key={card.key} className="priority-grade-link" aria-label={`查看 ${card.key} 需求，共 ${card.value} 条`} {...priorityLinkProps(card.key)}>{body}</a>
-                                  : <div key={card.key}>{body}</div>;
-                              })}
-                              <ArcoCard size="small" className="priority-grade-card is-unscored">
-                                <div className="priority-grade-head">
-                                  <ArcoTag size="small" color="gray">待评分</ArcoTag>
-                                  <ArcoTypography.Text type="secondary" className="rq-caption">无评分记录</ArcoTypography.Text>
-                                </div>
-                                <div className="priority-grade-num">
-                                  {priority ? <ArcoStatistic value={priority.unscored} suffix="条需求" /> : health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic value="—" suffix="条需求" />}
-                                </div>
-                              </ArcoCard>
-                            </div>
-
-                            <div className="priority-rule-box">
-                              <div className="priority-rule-heading">
-                                <strong>分级规则</strong>
-                                <ArcoTypography.Text type="secondary">{priorityRule ? `评分规则 v${priorityRule.version} · 固定公式` : "暂未发布有效评分规则"}</ArcoTypography.Text>
-                              </div>
-                              {priorityRule?.thresholds ? (
-                                <ArcoSpace size={[16, 8]} wrap className="priority-rule-ranges" aria-label="评分范围与对应分级">
-                                  <span><ArcoTag size="small" color="red">P0</ArcoTag> 综合分 ≥ {priorityRule.thresholds.p0}</span>
-                                  <span><ArcoTag size="small" color="orange">P1</ArcoTag> {priorityRule.thresholds.p1}–{(priorityRule.thresholds.p0 - 0.01).toFixed(2)}</span>
-                                  <span><ArcoTag size="small" color="arcoblue">P2</ArcoTag> {priorityRule.thresholds.p2}–{(priorityRule.thresholds.p1 - 0.01).toFixed(2)}</span>
-                                  <span><ArcoTag size="small" color="gray">P3</ArcoTag> 综合分 &lt; {priorityRule.thresholds.p2}</span>
-                                </ArcoSpace>
-                              ) : (
-                                <ArcoTypography.Paragraph type="secondary" className="priority-rule-empty">规则未发布时优先级保持为空，不使用模型自报 P 填充。</ArcoTypography.Paragraph>
-                              )}
-                              <code className="priority-rule-formula">{priorityRule?.formulaText ?? "U/M/S/C 固定公式"}</code>
-                              <ArcoTypography.Paragraph type="secondary" className="priority-rule-note">
-                                {priority ? (
-                                  <>已分级 {priorityGraded} 条，其中 <strong>{priority.legacy}</strong> 条来自历史分析优先级（v1，不套用上方 v2 分数范围）；<strong>{priority.unscored}</strong> 条待评分。人工优先级优先于评分；当前评分版本优先于历史分析优先级。</>
-                                ) : "评分统计随总览指标加载；合成验收数据不计入。"}
-                              </ArcoTypography.Paragraph>
-                            </div>
-                          </ArcoCard>
-
-                          <ArcoCard
-                            bordered={false}
-                            className="rq-card pipeline-panel"
-                            title={
-                              <div className="rq-card-title">
-                                <h2>处理阶段</h2>
-                                <ArcoTypography.Text type="secondary" className="rq-card-subtitle">需求处理状态一览</ArcoTypography.Text>
-                              </div>
-                            }
-                            extra={
-                              <ArcoTooltip content="拉取、AI 分析、负责人匹配和 Base 推送分别记录状态；AI 分析失败不会阻止推送。">
-                                <span className="pipeline-help" role="img" aria-label="阶段说明"><CircleHelp size={16} /></span>
-                              </ArcoTooltip>
-                            }
-                          >
-                            <div className="pipeline-overview">
-                              {[
-                                { name: "拉取", detail: "从 Teambition 获取需求", value: counts.pull, icon: ArrowDownToLine },
-                                { name: "AI 分析", detail: "生成模块与维度建议", value: counts.analysis, icon: Sparkles },
-                                { name: "负责人匹配", detail: "关联 Feishu 用户", value: counts.owner, icon: Users },
-                                { name: "推送 Base", detail: "创建或更新多维表格记录", value: counts.push, icon: Check },
-                              ].map(({ name, detail, value, icon: Icon }) => {
-                                const percent = metrics && total ? Math.round((value / total) * 100) : 0;
-                                return (
-                                  <div className="pipeline-row" key={name}>
-                                    <div className="pipeline-icon"><Icon size={16} /></div>
-                                    <div className="pipeline-copy">
-                                      <strong>{name}</strong>
-                                      <ArcoTypography.Text type="secondary" className="rq-caption">{detail}</ArcoTypography.Text>
-                                    </div>
-                                    <div className="pipeline-progress">
-                                      <ArcoProgress percent={percent} size="small" showText={false} />
-                                      <ArcoTypography.Text type="secondary" className="rq-caption rq-tabular">
-                                        {metrics ? `${value} / ${total}` : "全量统计暂不可用"}
-                                      </ArcoTypography.Text>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                            <ArcoDivider className="rq-compact-divider" />
-                            <div className="pipeline-foot">
-                              <ArcoBadge status={metrics ? "success" : "default"} text={metrics ? "状态来自全量需求聚合 API" : "等待全量统计 API"} />
-                              <ArcoTypography.Text type="secondary" className="rq-caption">AI 失败不会阻止推送</ArcoTypography.Text>
-                            </div>
-                          </ArcoCard>
-
-                          <RecentRequirementsCard
-                            requirements={requirements}
-                            loading={health === "loading"}
-                            onViewAll={() => setPage("Requirements")}
+                    <ArcoCard bordered={false} className="rq-card workplace-banner">
+                      <div className="workplace-banner-head">
+                        <div className="page-heading-copy">
+                          <h1>需求看板</h1>
+                          <ArcoTypography.Text type="secondary" className="page-heading-subtitle">追踪各月新增需求、需求分析与执行进展，以及每位负责人的处理情况。</ArcoTypography.Text>
+                        </div>
+                        <ArcoSpace size={10} wrap align="center" className="heading-actions">
+                          <ArcoRadio.Group
+                            type="button"
+                            size="small"
+                            aria-label="看板需求池切换"
+                            value={dashboardPool}
+                            onChange={(value: RequirementPool) => setDashboardPool(value)}
+                            options={[
+                              { label: "产品需求池", value: "product" },
+                              { label: "集团需求池", value: "group" },
+                            ]}
                           />
+                          <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => void loadData(true)} disabled={health === "loading"}>
+                            <RefreshCw size={14} className={health === "loading" ? "spin" : ""} />刷新
+                          </ArcoButton>
+                        </ArcoSpace>
                       </div>
-
-                      <div className="workplace-rail">
-                        <MyRequirementsCard onOpen={() => setPage("MyRequirements")} />
-
-                          <ArcoCard
-                            bordered={false}
-                            className="rq-card source-banner"
-                            title={<h2>当前同步来源</h2>}
-                            extra={<ArcoButton type="text" size="small" onClick={() => setPage("Sources")} htmlType="button">管理来源 <ArrowRight size={14} /></ArcoButton>}
-                          >
-                            <div className="source-rail-body">
-                              <div className="source-rail-top">
-                                <span className="source-icon"><GitBranch size={16} /></span>
-                                <div>
-                                  <div className="source-banner-title">
-                                    {sources[0]?.projectName ?? (health === "loading" ? "正在加载配置…" : health === "error" ? "无法读取来源配置" : "尚未配置数据源")}
-                                  </div>
-                                  <ArcoTypography.Text type="secondary" className="rq-caption">Teambition 项目</ArcoTypography.Text>
-                                </div>
-                              </div>
-                              <ArcoBadge status={sources[0]?.enabled ? "success" : "default"} text={sources[0]?.enabled ? "同步已启用" : "未启用"} />
-                            </div>
-                          </ArcoCard>
-
-                          <AiStatusCard ai={metrics?.ai} loadState={health} onExpire={loadData} />
-
-                          <ArcoCard
-                            bordered={false}
-                            className="rq-card latest-panel"
-                            title={<h2>最近同步</h2>}
-                            extra={<ArcoButton type="text" size="small" onClick={() => setPage("SyncRecords")} htmlType="button">全部批次 <ArrowRight size={14} /></ArcoButton>}
-                          >
-                            <ArcoTypography.Text type="secondary" className="rail-card-subtitle">最新批次执行情况</ArcoTypography.Text>
-                            {latestBatch ? (
-                              <div className="latest-content">
-                                <div className="batch-status-line">
-                                  <span className={`batch-status-icon ${latestBatch.status === "failed" ? "danger" : latestBatch.status === "running" ? "live" : "success"}`}>
-                                    {latestBatch.status === "running" ? <LoaderCircle size={16} className="spin" /> : latestBatch.status === "failed" ? <CircleAlert size={16} /> : <Check size={16} />}
+                      <ArcoDivider className="rq-compact-divider" />
+                      <div className="workplace-kpi-grid">
+                        {kpiItems.map((item) => {
+                          const Icon = item.icon;
+                          const disabled = item.value === null;
+                          return (
+                            <div className="workplace-kpi-item" key={item.key}>
+                              <button
+                                type="button"
+                                className={`workplace-kpi-btn is-${item.tone}`}
+                                disabled={disabled}
+                                onClick={() => { if (!disabled) setPage(targetPoolPage, item.filters); }}
+                              >
+                                <span className="workplace-kpi-icon"><Icon size={22} /></span>
+                                <span className="workplace-kpi-body">
+                                  <span className="todo-value">
+                                    {item.value === null ? (
+                                      health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic title={item.label} value="—" />
+                                    ) : (
+                                      <ArcoStatistic title={item.label} value={item.value} />
+                                    )}
                                   </span>
-                                  <div className="batch-status-copy">
-                                    <strong>{latestBatch.status === "running" ? "同步进行中" : latestBatch.status === "partial_failure" ? "部分完成" : latestBatch.status === "failed" ? "同步失败" : "同步完成"}</strong>
-                                    <ArcoTypography.Text type="secondary" className="rq-caption mono-cell">批次 {latestBatch.id}</ArcoTypography.Text>
-                                  </div>
-                                  <ArcoTag size="small" color={latestBatch.status === "failed" ? "red" : latestBatch.status === "running" ? "arcoblue" : "green"}>{stateLabel(latestBatch.status)}</ArcoTag>
-                                </div>
-                                <ArcoGrid.Row gutter={12} className="latest-counts">
-                                  <ArcoGrid.Col span={8}><ArcoStatistic title="总需求" value={latestBatch.totalCount} /></ArcoGrid.Col>
-                                  <ArcoGrid.Col span={8}><ArcoStatistic title="已完成" value={latestBatch.succeededCount} /></ArcoGrid.Col>
-                                  <ArcoGrid.Col span={8}><ArcoStatistic title="失败" value={latestBatch.failedCount} styleValue={latestBatch.failedCount ? { color: "rgb(var(--danger-6))" } : undefined} /></ArcoGrid.Col>
-                                </ArcoGrid.Row>
-                                <div className="latest-timestamp">
-                                  <ArcoSpace size={6} align="center">
-                                    <Clock3 size={14} />
-                                    <ArcoTypography.Text type="secondary" className="rq-caption">
-                                      {latestBatch.startedAt ? new Date(latestBatch.startedAt).toLocaleString("zh-CN") : "等待批次时间"}
-                                    </ArcoTypography.Text>
-                                  </ArcoSpace>
-                                  <ArcoButton type="text" size="small" onClick={() => setPage("SyncRecords")} htmlType="button">查看详情</ArcoButton>
-                                </div>
-                              </div>
-                            ) : health === "loading" ? (
-                              <SkeletonCards count={1} />
-                            ) : (
-                              <ArcoEmpty
-                                className="rq-empty"
-                                description={
-                                  <div className="rq-empty-copy">
-                                    <strong>还没有同步批次</strong>
-                                    <span>{health === "ready" ? "手动启动同步后，批次进度会显示在这里。" : "连接 API 后可查看实际批次记录。"}</span>
-                                  </div>
-                                }
-                              />
-                            )}
-                          </ArcoCard>
-
-                          <SchedulerHealthPanel schedule={sources[0]?.schedule} loadState={health} onConfigure={() => setPage("Sources")} />
+                                  <span className="todo-hint">{item.hint}</span>
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
+                    </ArcoCard>
+
+                    <div className="dashboard-mid-grid">
+                      <MonthlyTrendCard
+                        items={monthlyNew}
+                        months={dashboardMonths}
+                        loading={health === "loading"}
+                        onMonthsChange={setDashboardMonths}
+                      />
+                      <MyRequirementsCard onOpen={() => setPage("MyRequirements")} />
                     </div>
 
+                    <OwnerFlowCard
+                      rows={ownerFlow}
+                      total={total}
+                      loading={health === "loading"}
+                      onDrillDown={(filters) => setPage(targetPoolPage, filters)}
+                    />
+
+                    <ArcoCard
+                      bordered={false}
+                      className="rq-card priority-grade-panel"
+                      aria-labelledby="priority-grade-heading"
+                      title={
+                        <div className="rq-card-title">
+                          <h2 id="priority-grade-heading">优先级分级与评分规则</h2>
+                          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">按当前综合评分统计需求数量；点击下钻对应分诊视图</ArcoTypography.Text>
+                        </div>
+                      }
+                      extra={<ArcoTypography.Text type="secondary">{priority ? `${priorityGraded} / ${total} 已分级` : "统计暂不可用"}</ArcoTypography.Text>}
+                    >
+                      <div className="priority-grade-grid" role="group" aria-label="优先级分级统计">
+                        {priorityCards.map((card) => {
+                          const body = (
+                            <ArcoCard size="small" hoverable={Boolean(priority)} className={`priority-grade-card is-${card.tone}`}>
+                              <div className="priority-grade-head">
+                                <ArcoTag size="small" color={PRIORITY_TAG_COLORS[card.tone]}>{card.key}</ArcoTag>
+                                <ArcoTypography.Text type="secondary" className="rq-caption">{card.range}</ArcoTypography.Text>
+                              </div>
+                              <div className="priority-grade-num">
+                                {priority ? <ArcoStatistic value={card.value} suffix="条需求" /> : health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic value="—" suffix="条需求" />}
+                              </div>
+                            </ArcoCard>
+                          );
+                          return priority
+                            ? <a key={card.key} className="priority-grade-link" aria-label={`查看 ${card.key} 需求，共 ${card.value} 条`} {...priorityLinkProps(card.key)}>{body}</a>
+                            : <div key={card.key}>{body}</div>;
+                        })}
+                        <ArcoCard size="small" className="priority-grade-card is-unscored">
+                          <div className="priority-grade-head">
+                            <ArcoTag size="small" color="gray">待评分</ArcoTag>
+                            <ArcoTypography.Text type="secondary" className="rq-caption">无评分记录</ArcoTypography.Text>
+                          </div>
+                          <div className="priority-grade-num">
+                            {priority ? <ArcoStatistic value={priority.unscored} suffix="条需求" /> : health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic value="—" suffix="条需求" />}
+                          </div>
+                        </ArcoCard>
+                      </div>
+
+                      <div className="priority-rule-box">
+                        <div className="priority-rule-heading">
+                          <strong>分级规则</strong>
+                          <ArcoTypography.Text type="secondary">{priorityRule ? `评分规则 v${priorityRule.version} · 固定公式` : "暂未发布有效评分规则"}</ArcoTypography.Text>
+                        </div>
+                        {priorityRule?.thresholds ? (
+                          <ArcoSpace size={[16, 8]} wrap className="priority-rule-ranges" aria-label="评分范围与对应分级">
+                            <span><ArcoTag size="small" color="red">P0</ArcoTag> 综合分 ≥ {priorityRule.thresholds.p0}</span>
+                            <span><ArcoTag size="small" color="orange">P1</ArcoTag> {priorityRule.thresholds.p1}–{(priorityRule.thresholds.p0 - 0.01).toFixed(2)}</span>
+                            <span><ArcoTag size="small" color="arcoblue">P2</ArcoTag> {priorityRule.thresholds.p2}–{(priorityRule.thresholds.p1 - 0.01).toFixed(2)}</span>
+                            <span><ArcoTag size="small" color="gray">P3</ArcoTag> 综合分 &lt; {priorityRule.thresholds.p2}</span>
+                          </ArcoSpace>
+                        ) : (
+                          <ArcoTypography.Paragraph type="secondary" className="priority-rule-empty">规则未发布时优先级保持为空，不使用模型自报 P 填充。</ArcoTypography.Paragraph>
+                        )}
+                        <code className="priority-rule-formula">{priorityRule?.formulaText ?? "U/M/S/C 固定公式"}</code>
+                        <ArcoTypography.Paragraph type="secondary" className="priority-rule-note">
+                          {priority ? (
+                            <>已分级 {priorityGraded} 条，其中 <strong>{priority.legacy}</strong> 条来自历史分析优先级（v1，不套用上方 v2 分数范围）；<strong>{priority.unscored}</strong> 条待评分。人工优先级优先于评分；当前评分版本优先于历史分析优先级。</>
+                          ) : "评分统计随总览指标加载；合成验收数据不计入。"}
+                        </ArcoTypography.Paragraph>
+                      </div>
+                    </ArcoCard>
+
                     <footer className="page-footer">
-                      <span>RQ-Sys MVP</span>
-                      <ArcoSpace size={6} align="center"><ShieldCheck size={14} /><span>状态由 API 返回；不展示飞书 PM 处理状态</span></ArcoSpace>
+                      <span>RQ-Sys 需求平台</span>
+                      <ArcoSpace size={6} align="center"><ShieldCheck size={14} /><span>数据由 API 返回；业务处理状态独立于飞书 Base 维护</span></ArcoSpace>
                     </footer>
                   </div>
                 )}
@@ -994,88 +910,177 @@ function MyRequirementsCard({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-const OVERVIEW_REQUIREMENTS_COLUMNS = [
-  { title: "需求", dataIndex: "title", render: (_value: unknown, row: Requirement) => <div className="requirement-title"><span className="req-id">{requirementDisplayId(row)}</span><strong>{row.title}</strong></div> },
-  { title: "版本", dataIndex: "sourceVersion", width: 64, render: (_value: unknown, row: Requirement) => <span className="version-label">v{row.sourceVersion}</span> },
-  { title: "拉取", key: "pipeline-pull", dataIndex: "pipeline", width: 112, render: (_value: unknown, row: Requirement) => <StagePill stage="pull" value={row.pipeline.pull} /> },
-  { title: "AI 分析", key: "pipeline-analysis", dataIndex: "pipeline", width: 120, render: (_value: unknown, row: Requirement) => <StagePill stage="analysis" value={row.pipeline.analysis} /> },
-  { title: "负责人", key: "pipeline-owner", dataIndex: "pipeline", width: 116, render: (_value: unknown, row: Requirement) => <StagePill stage="owner" value={row.pipeline.owner} /> },
-  { title: "Base 推送", key: "pipeline-push", dataIndex: "pipeline", width: 116, render: (_value: unknown, row: Requirement) => <StagePill stage="push" value={row.pipeline.push} /> },
-];
-
-const RecentRequirementsCard = memo(function RecentRequirementsCard({
-  requirements,
+/** PRD-40：月度新增需求趋势卡（近 6 / 12 个月，空月补 0）。 */
+function MonthlyTrendCard({
+  items,
+  months,
   loading,
-  onViewAll,
+  onMonthsChange,
 }: {
-  requirements: Requirement[];
+  items: MonthlyNewPoint[];
+  months: 6 | 12;
   loading: boolean;
-  onViewAll: () => void;
+  onMonthsChange: (next: 6 | 12) => void;
 }) {
-  // 本地筛选状态收口在本卡片内，输入关键词不会触发根 App 或其他总览卡片重渲染。
-  const [query, setQuery] = useState("");
-  const shownRequirements = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return requirements.slice(0, 5);
-    return requirements.filter((item) => item.title.toLowerCase().includes(q) || (item.sourceRequirementId ?? "").toLowerCase().includes(q)).slice(0, 5);
-  }, [requirements, query]);
-
+  const maxCount = Math.max(1, ...items.map((item) => item.count));
+  const totalInRange = items.reduce((sum, item) => sum + item.count, 0);
   return (
     <ArcoCard
       bordered={false}
-      className="rq-card requirements-panel"
+      className="rq-card monthly-trend-panel"
       title={
         <div className="rq-card-title">
-          <h2>最近处理的需求</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">每个阶段状态分别展示，分析失败不会隐藏已推送结果</ArcoTypography.Text>
+          <h2>月度新增需求</h2>
+          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
+            近 {months} 个月累计新增 {totalInRange} 条活跃需求（Asia/Shanghai）
+          </ArcoTypography.Text>
         </div>
       }
       extra={
-        <ArcoSpace size={8} wrap align="center">
-          <ArcoInput
-            className="rq-search-input"
-            prefix={<Search size={14} />}
-            aria-label="搜索需求"
-            placeholder="在当前已加载需求内搜索…"
-            value={query}
-            onChange={(value: string) => setQuery(value)}
-          />
-          <ArcoButton type="text" htmlType="button" size="small" onClick={onViewAll}>查看全部 <ArrowRight size={14} /></ArcoButton>
-        </ArcoSpace>
+        <ArcoRadio.Group
+          type="button"
+          size="mini"
+          aria-label="月度统计窗口"
+          value={months}
+          onChange={(value: 6 | 12) => onMonthsChange(value)}
+          options={[
+            { label: "近 6 月", value: 6 },
+            { label: "近 12 月", value: 12 },
+          ]}
+        />
       }
     >
-      <RequirementsTable rows={shownRequirements} loading={loading} />
-    </ArcoCard>
-  );
-});
-
-const RequirementsTable = memo(function RequirementsTable({ rows, loading }: { rows: Requirement[]; loading: boolean }) {
-  // 首屏加载显示骨架屏；空态保留表头（Arco Pro 2.0 Search Table 规范）。
-  if (loading && !rows.length) {
-    return <SkeletonTableRows rows={5} columns={6} />;
-  }
-  return (
-    <ArcoTable<Requirement>
-      rowKey="id"
-      data={rows}
-      pagination={false}
-      border={false}
-      scroll={{ x: 760 }}
-      noDataElement={
+      {loading && items.length === 0 ? (
+        <SkeletonCards count={1} />
+      ) : items.length === 0 ? (
         <ArcoEmpty
           className="rq-empty"
           description={
             <div className="rq-empty-copy">
-              <strong>没有匹配的需求</strong>
-              <span>数据仅在 API 返回后显示，不使用演示数据。</span>
+              <strong>暂无月度统计数据</strong>
+              <span>连接 API 后自动展示各月新增需求趋势。</span>
             </div>
           }
         />
-      }
-      columns={OVERVIEW_REQUIREMENTS_COLUMNS}
-    />
+      ) : (
+        <div className="monthly-chart" role="list" aria-label="每月新增需求柱状图">
+          {items.map((point) => {
+            const pct = point.count > 0 ? Math.max(8, Math.round((point.count / maxCount) * 100)) : 2;
+            const label = point.month.slice(5) + "月";
+            return (
+              <div className="monthly-bar-col" key={point.month} role="listitem" title={`${point.month}：新增 ${point.count} 条`}>
+                <span className="monthly-bar-count rq-tabular">{point.count}</span>
+                <div className="monthly-bar-track">
+                  <div className={`monthly-bar-fill${point.count === 0 ? " is-zero" : ""}`} style={{ height: `${pct}%` }} />
+                </div>
+                <span className="monthly-bar-label">{label}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </ArcoCard>
   );
-});
+}
+
+/** PRD-40：按负责人维度的需求流转进展表；点击负责人或非 0 状态数字可下钻至需求列表。 */
+function OwnerFlowCard({
+  rows,
+  total,
+  loading,
+  onDrillDown,
+}: {
+  rows: OwnerFlowRow[];
+  total: number;
+  loading: boolean;
+  onDrillDown: (filters: Partial<RequirementListFilters>) => void;
+}) {
+  const drillCell = (row: OwnerFlowRow, count: number, workStatus?: string) => {
+    if (count === 0) return <span className="req-empty-value">0</span>;
+    const filters: Partial<RequirementListFilters> = row.unassigned
+      ? { ownerState: "pending_mapping", ...(workStatus ? { workStatus } : {}) }
+      : { owner: row.ownerName, ...(workStatus ? { workStatus } : {}) };
+    return (
+      <button type="button" className="owner-flow-num-btn rq-tabular" onClick={() => onDrillDown(filters)}>
+        {count}
+      </button>
+    );
+  };
+
+  const columns = [
+    {
+      title: "负责人",
+      dataIndex: "ownerName",
+      width: 148,
+      render: (_value: unknown, row: OwnerFlowRow) => (
+        <button
+          type="button"
+          className={`owner-flow-name-btn${row.unassigned ? " is-unassigned" : ""}`}
+          onClick={() => onDrillDown(row.unassigned ? { ownerState: "pending_mapping" } : { owner: row.ownerName })}
+        >
+          {row.ownerName}
+        </button>
+      ),
+    },
+    { title: "总数", dataIndex: "total", width: 72, render: (_v: unknown, row: OwnerFlowRow) => <strong className="rq-tabular">{row.total}</strong> },
+    { title: "待分析", dataIndex: "pendingAnalysis", width: 78, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.pendingAnalysis, "pending_analysis") },
+    { title: "分析中", dataIndex: "analyzing", width: 78, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.analyzing, "analyzing") },
+    { title: "分析完成", dataIndex: "analysisDone", width: 88, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.analysisDone, "analysis_done") },
+    { title: "开发中", dataIndex: "inDevelopment", width: 78, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.inDevelopment, "in_development") },
+    { title: "开发完成", dataIndex: "devDone", width: 88, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.devDone, "dev_done") },
+    { title: "已上线", dataIndex: "launched", width: 78, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.launched, "launched") },
+    { title: "暂不处理", dataIndex: "deferred", width: 88, render: (_v: unknown, row: OwnerFlowRow) => drillCell(row, row.deferred, "deferred") },
+    {
+      title: "实现进度",
+      dataIndex: "completionRate",
+      width: 148,
+      render: (_v: unknown, row: OwnerFlowRow) => (
+        <div className="owner-flow-progress">
+          <ArcoProgress percent={row.completionRate} size="small" showText={false} />
+          <span className="rq-caption rq-tabular">{row.completionRate}%</span>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <ArcoCard
+      bordered={false}
+      className="rq-card owner-flow-panel"
+      title={
+        <div className="rq-card-title">
+          <h2>需求流转情况</h2>
+          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">每位负责人名下的需求处理进展分布；点击姓名或数字可下钻需求列表</ArcoTypography.Text>
+        </div>
+      }
+      extra={<ArcoTypography.Text type="secondary">{rows.length > 0 ? `${rows.length} 位负责人/分组 · 活跃 ${total} 条` : "暂无流转数据"}</ArcoTypography.Text>}
+    >
+      {loading && rows.length === 0 ? (
+        <SkeletonTableRows rows={5} columns={6} />
+      ) : (
+        <ArcoTable<OwnerFlowRow>
+          rowKey="ownerKey"
+          data={rows}
+          pagination={false}
+          border={false}
+          scroll={{ x: 960 }}
+          noDataElement={
+            <ArcoEmpty
+              className="rq-empty"
+              description={
+                <div className="rq-empty-copy">
+                  <strong>暂无需求流转数据</strong>
+                  <span>同步或新建需求后，这里会按负责人展示处理进展。</span>
+                </div>
+              }
+            />
+          }
+          columns={columns}
+        />
+      )}
+    </ArcoCard>
+  );
+}
 
 function SecondaryContent({ page, tab, sources, loadState, deepLinkRequirementId, onNavigate, onRefresh, onGroupCountChange }: { page: Page; tab: WorkbenchTab | null; sources: SourceConfig[]; loadState: LoadState; deepLinkRequirementId: string | null; onNavigate: (page: Page) => void; onRefresh: () => void; onGroupCountChange: (count: number | null) => void }) {
   if (page === "MyRequirements") return <MyRequirementsPanel onRefresh={onRefresh} />;

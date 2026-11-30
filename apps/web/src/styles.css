@@ -1694,3 +1694,116 @@ h1, h2, h3, h4, h5, h6 {
   padding-left: 0;
   margin-top: 2px;
 }
+
+/* ---------- PRD-40：首页需求看板、月度新增柱状图、按人流转表与双层状态 ---------- */
+.dashboard-mid-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 1080px) {
+  .dashboard-mid-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.monthly-chart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  gap: 10px;
+  align-items: end;
+  height: 168px;
+  padding: 12px 4px 2px;
+}
+.monthly-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+.monthly-bar-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rq-text);
+  line-height: 1;
+}
+.monthly-bar-track {
+  flex: 1;
+  width: 100%;
+  max-width: 34px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--color-fill-2);
+  border-radius: 6px 6px 3px 3px;
+  overflow: hidden;
+}
+.monthly-bar-fill {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  background: rgb(var(--primary-6));
+  transition: height 0.25s ease, opacity 0.15s ease;
+}
+.monthly-bar-fill.is-zero {
+  background: var(--color-fill-4);
+  opacity: 0.45;
+}
+.monthly-bar-col:hover .monthly-bar-fill:not(.is-zero) {
+  opacity: 0.85;
+}
+.monthly-bar-label {
+  font-size: 12px;
+  color: var(--rq-muted);
+  white-space: nowrap;
+}
+
+.owner-flow-name-btn,
+.owner-flow-num-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+  color: rgb(var(--primary-6));
+  transition: background-color 0.15s ease;
+}
+.owner-flow-name-btn {
+  font-weight: 500;
+  text-align: left;
+}
+.owner-flow-name-btn.is-unassigned {
+  color: rgb(var(--warning-6));
+}
+.owner-flow-name-btn:hover,
+.owner-flow-num-btn:hover {
+  background: var(--color-fill-2);
+}
+.owner-flow-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.owner-flow-progress .arco-progress {
+  flex: 1;
+  min-width: 64px;
+}
+
+.req-pipeline-collapse {
+  margin-top: 8px;
+  margin-bottom: 12px;
+  background: var(--color-fill-1);
+  border-radius: 6px;
+}
+.req-pipeline-collapse .arco-collapse-item-header {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.req-work-status-cell .arco-select-view {
+  padding-left: 0;
+  padding-right: 18px;
+}

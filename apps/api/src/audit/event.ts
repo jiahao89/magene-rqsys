@@ -27,6 +27,8 @@ export const AuditActionSchema = z.enum([
   // 0034：我的需求/回收站的逻辑删除与还原
   "requirement.deleted",
   "requirement.restored",
+  // 0038：PRD-40 平台内业务处理状态变更
+  "requirement.work_status_changed",
 ]);
 
 // result 与 DDL CHECK (result IN ('succeeded', 'failed', 'denied')) 对齐；

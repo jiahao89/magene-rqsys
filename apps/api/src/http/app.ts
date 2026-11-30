@@ -2,13 +2,13 @@ import type { Pool } from "pg";
 import { normalizeOwnerName } from "../owner/mapping.js";
 import { analysisForceDedupeKey, analysisRetryDedupeKey, analysisRunningJobKeys } from "../scheduler/analysis-recovery.js";
 import { SourceProjectResolutionError, type FeishuUserDirectory, type FeishuUserSelectionResolver, type IdentityProvider, type TeambitionMemberDirectory, type TeambitionSourceProjectResolver } from "../application/ports.js";
-import { isIntakeComplete, normalizeScheduleTime } from "../domain/workflow.js";
+import { expandWorkStatusFilter, isIntakeComplete, normalizeScheduleTime } from "../domain/workflow.js";
 import { stableJson } from "../sync/hashes.js";
 import { RICE_CONFIG_VERSION, RICE_EFFORT_UNIT, RICE_IMPACT_LEVELS, RICE_REACH_UNIT, computeRiceScore } from "../beta/rice.js";
 import type { AuditEventRepository, AnalysisRunRepository, PipelineJobRepository, SourceConfigRepository, SyncBatchRepository, SyncItemRepository, PersonMappingRepository, RequirementQueryRepository, BasePushRunRepository, ModuleDictionaryRepository, PriorityRuleRepository, SourceSnapshotRepository, TeamDirectoryRepository, RequirementScoringRepository, RequirementAssessmentRepository, RequirementPrdPromptRepository } from "../application/repositories.js";
 import type { PersonMappingRecord, AnalysisRunRecord, ModuleDictionaryVersionRecord, PriorityRuleVersionRecord, RequirementRecord, RequirementAssessmentRecord, RequirementPrdPromptRecord, SourceConfigRecord, SourceExecutorBinding, SourcePool, SyncBatchRecord, PipelineJobRecord } from "../domain/persistence.js";
 import type { TeamPersonRecord } from "../domain/team-directory.js";
-import { AnalysisContextUpdateSchema, AuditListQuerySchema, CollaboratorsUpdateSchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema } from "../contracts/pipeline.js";
+import { AnalysisContextUpdateSchema, AuditListQuerySchema, CollaboratorsUpdateSchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, OverviewMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema, WorkStatusUpdateSchema } from "../contracts/pipeline.js";
 import { createHash, randomUUID } from "node:crypto";
 import { ApplyAiScoringSchema, ManualScoringUpdateSchema, SCORING_FORMULA_TEXT, SCORING_THRESHOLDS, computeUmcScore } from "../analysis/scoring.js";
 import { ManualTriageUpdateSchema, ManualV4ScoringUpdateSchema, TRIAGE_V4_DEFAULT_THRESHOLDS, TRIAGE_V4_FORMULA_TYPE, isV4ScoringInputs } from "../analysis/scoring-v4.js";
@@ -453,6 +453,8 @@ function requirementDto(req: RequirementRecord, analysis: Record<string, unknown
     sourceUrl: req.sourceType === "teambition" ? req.sourceUrl ?? `${TEAMBITION_TASK_BASE_URL}/${req.teambitionRequirementId}` : req.sourceUrl,
     lastPushedAt: req.lastPushedAt,
     ownerName,
+    workStatus: req.workStatus ?? "pending_analysis",
+    workStatusUpdatedAt: req.workStatusUpdatedAt ?? null,
     pipeline: { pull: req.pipeline.pull, analysis: req.pipeline.analysis, owner: req.pipeline.owner, push: req.pipeline.push },
     source: req.sourcePayload,
     analysis,
@@ -809,10 +811,13 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
   if (method === "GET" && url.pathname === "/api/overview/metrics") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
-    // 总览固定产品池（Chief 决定 2026-11-21）：集团池数字只在其自身页头显示，不进入总览；独立查询并发执行。
+    const parsed = OverviewMetricsQuerySchema.safeParse(Object.fromEntries(url.searchParams.entries()));
+    if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const { pool, months } = parsed.data;
     const overviewNow = (dependencies.now ?? (() => new Date()))();
-    const [counts, rule, ai] = await Promise.all([
-      repositories.requirements.getPipelineCounts("product"),
+    const [counts, dashboard, rule, ai] = await Promise.all([
+      repositories.requirements.getPipelineCounts(pool),
+      repositories.requirements.getDashboardStats?.(pool, months, overviewNow) ?? Promise.resolve(null),
       repositories.priorityRules?.getPublished() ?? Promise.resolve(null),
       aiOverview(dependencies, repositories, overviewNow),
     ]);
@@ -820,6 +825,12 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     return json({
       counts: {
         ...counts,
+        pool,
+        ...(dashboard ? {
+          workStatusCounts: dashboard.workStatusCounts,
+          monthlyNew: dashboard.monthlyNew,
+          ownerFlow: dashboard.ownerFlow,
+        } : {}),
         priorityRule: rule ? {
           version: rule.version,
           thresholds: rulePayload?.thresholds ?? null,
@@ -1282,6 +1293,8 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
     const query = Object.fromEntries(url.searchParams.entries());
     const parsed = RequirementListQuerySchema.safeParse(query); if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const workStatuses = parsed.data.workStatus !== undefined ? expandWorkStatusFilter(parsed.data.workStatus) : undefined;
+    if (parsed.data.workStatus !== undefined && !workStatuses) return jsonError("VALIDATION_FAILED", "Invalid workStatus filter.");
     const recycle = parsed.data.deleted === true;
     // 0034：回收站按 deleted_by=妙搭 userId 过滤，不依赖飞书身份解析（身份服务抖动不影响回收站）；
     // 「我的需求」按负责人口径，仍要把平台 userId 换成飞书 user_id。
@@ -1297,7 +1310,7 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     const deletedCursor = recycle ? decodeDeletedRequirementCursor(parsed.data.cursor) : undefined;
     if (parsed.data.sort !== "priority_asc" && parsed.data.cursor !== undefined && (recycle ? deletedCursor === undefined : cursor === undefined)) return jsonError("VALIDATION_FAILED", "Invalid cursor.");
     const page = await repositories.requirements.search({ ...(parsed.data.q === undefined ? {} : { q: parsed.data.q }), ...(parsed.data.executorName === undefined ? {} : { executorName: parsed.data.executorName }), ...(parsed.data.pullState === undefined ? {} : { pullState: parsed.data.pullState }), ...(parsed.data.analysisState === undefined ? {} : { analysisState: parsed.data.analysisState }), ...(parsed.data.ownerState === undefined ? {} : { ownerState: parsed.data.ownerState }), ...(parsed.data.pushState === undefined ? {} : { pushState: parsed.data.pushState }),
-      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }), ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
+      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(workStatuses ? { workStatuses } : {}), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }), ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
       // 0034：回收站=本人删除的记录（deleted_by 存妙搭 userId）；mine=我的需求（负责人口径）。
       ...(recycle ? { deleted: true as const, deletedBy: auth.actor.id } : { deleted: false as const }),
       ...(parsed.data.mine === true ? { ownerFeishuUserId: identity!.feishuUserId! } : {}),
@@ -1936,25 +1949,41 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
       },
     });
   }
-  // 0034：逻辑删除（只允许当前有效负责人；幂等重放）与回收站还原（只有删除人本人）。
+  // 0034 / PRD-40：逻辑删除（PRD-40 起所有登录用户均可删除；幂等重放）与回收站还原（只有删除人本人）。
   if (method === "DELETE" && requirementMatch) {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements?.markDeleted) return jsonError("DEPENDENCY_UNAVAILABLE");
     const requirementId = pathUuid(requirementMatch[1]!, dependencies); if (!requirementId) return jsonError("NOT_FOUND");
     const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
-    // 负责人列存飞书 user_id：先做平台身份转换，解析不到就不能判定归属。
-    // deleted_by 另存登录身份（妙搭 userId）：还原权限只认登录身份，不依赖身份解析服务。
-    const identity = await resolveFeishuIdentity(dependencies, auth.actor.id);
-    if (!identity.ok) return identity.reason === "unavailable"
-      ? jsonError("DEPENDENCY_UNAVAILABLE", "身份解析服务暂不可用，请稍后重试。")
-      : jsonError("FORBIDDEN", "无法解析你的飞书身份，暂不能删除需求。");
     let result: import("../application/repositories.js").RequirementLifecycleOutcome;
     // M7/M8：审计在仓储的同一事务内写入；重放（已删除同人）不追加审计。审计失败整体回滚并返回 503。
-    try { result = await repositories.requirements.markDeleted({ requirementId, ownerFeishuUserId: identity.feishuUserId!, deletedBy: auth.actor.id, at: nowIso, audit: { actorId: auth.actor.id, occurredAt: nowIso } }); }
+    try { result = await repositories.requirements.markDeleted({ requirementId, deletedBy: auth.actor.id, at: nowIso, audit: { actorId: auth.actor.id, occurredAt: nowIso } }); }
     catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
     if (result.outcome === "not_found") return jsonError("NOT_FOUND");
-    if (result.outcome === "forbidden") return jsonError("FORBIDDEN", "只有当前负责人可以删除这条需求。");
+    if (result.outcome === "forbidden") return jsonError("FORBIDDEN", "该需求已被他人删除。");
     return json({ requirementId, deletedAt: result.requirement.deletedAt ?? nowIso, deletedBy: auth.actor.id, replayed: result.outcome === "replayed" });
+  }
+  const workStatusMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/work-status$/);
+  if (method === "PATCH" && workStatusMatch) {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.requirements?.updateWorkStatus) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const requirementId = pathUuid(workStatusMatch[1]!, dependencies); if (!requirementId) return jsonError("NOT_FOUND");
+    const parsed = WorkStatusUpdateSchema.safeParse(await readJson(request));
+    if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
+    let result: import("../application/repositories.js").RequirementWorkStatusOutcome;
+    try {
+      result = await repositories.requirements.updateWorkStatus({
+        requirementId,
+        workStatus: parsed.data.workStatus,
+        at: nowIso,
+        audit: { actorId: auth.actor.id, occurredAt: nowIso },
+      });
+    } catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
+    if (result.outcome !== "updated") return result.outcome === "deleted"
+      ? jsonError("REQUIREMENT_DELETED", "这条需求已删除，请先还原。")
+      : jsonError("NOT_FOUND");
+    return json({ id: requirementId, workStatus: result.requirement.workStatus ?? parsed.data.workStatus, workStatusUpdatedAt: result.requirement.workStatusUpdatedAt ?? nowIso });
   }
   const restoreMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/restore$/);
   if (method === "POST" && restoreMatch) {

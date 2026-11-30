@@ -4,7 +4,7 @@
 // 唯一性约束由 DDL 保证（见 domain/persistence.ts 注释），端口语义与之对齐。
 
 import type { AuditEventRecord, BasePushRunRecord, BatchState, AnalysisRunRecord, FunctionModuleEntry, ModuleDictionaryVersionRecord, PersonMappingRecord, PmSnapshotRecord, PipelineJobRecord, PipelineJobType, PriorityLevel, PriorityRuleVersionRecord, SourceConfigRecord, SourceSnapshotRecord, SyncBatchRecord, SyncItemAction, SyncItemRecord, SyncTrigger, FeishuIdType, AudienceLevel, RiceDraftRecord, KanoEvidenceVersion, KanoRunRecord, RequirementScoreVersionRecord, SourcePool } from "../domain/persistence.js";
-import type { AnalysisState, OwnerState, PullState, PushState } from "../domain/workflow.js";
+import type { AnalysisState, OwnerState, PullState, PushState, WorkStatus } from "../domain/workflow.js";
 import type { ResolvedSourceConfigUpdate } from "../contracts/source.js";
 import type { RequirementCollaborator, RequirementManualOwner, RequirementRecord, RequirementPriorityOverride, RequirementAnalysisContext, BaseFormRequirementInput, RequirementAssessmentRecord, RequirementPrdPromptRecord } from "../domain/persistence.js";
 import type { TeamPersonBindingInput, TeamPersonRecord } from "../domain/team-directory.js";
@@ -461,6 +461,51 @@ export type RequirementLifecycleOutcome =
   | { outcome: "deleted" | "replayed" | "restored" | "not_deleted"; requirement: RequirementRecord }
   | { outcome: "not_found" }
   | { outcome: "forbidden" };
+
+export type RequirementWorkStatusOutcome =
+  | { outcome: "updated"; requirement: RequirementRecord; previousStatus: WorkStatus }
+  | { outcome: "not_found" | "deleted" };
+
+export interface WorkStatusCounts {
+  pendingAnalysis: number;
+  analyzing: number;
+  deferred: number;
+  analysisDone: number;
+  inDevelopment: number;
+  devDone: number;
+  launched: number;
+  analyzingGroup: number;
+  executingGroup: number;
+  implementedGroup: number;
+  currentMonthNew: number;
+}
+
+export interface MonthlyNewPoint {
+  month: string;
+  count: number;
+}
+
+export interface OwnerFlowRow {
+  ownerKey: string;
+  ownerName: string;
+  unassigned: boolean;
+  total: number;
+  pendingAnalysis: number;
+  analyzing: number;
+  deferred: number;
+  analysisDone: number;
+  inDevelopment: number;
+  devDone: number;
+  launched: number;
+  completionRate: number;
+}
+
+export interface RequirementDashboardStats {
+  pool: SourcePool;
+  workStatusCounts: WorkStatusCounts;
+  monthlyNew: MonthlyNewPoint[];
+  ownerFlow: OwnerFlowRow[];
+}
 // M7/M8：删除/还原的审计与状态变更必须同一事务；仓储按结果自行补 id/eventType/safeDetails，
 // 重放（没有实际状态变更）不写审计。调用方不需要知道 audit_events.id 是 uuid 列。
 export interface RequirementLifecycleAudit {
@@ -586,6 +631,8 @@ export interface RequirementQueryRepository {
       scored: number; legacy: number; unscored: number;
     };
   }>;
+  /** PRD-40 (0038)：看板月度新增、7 态业务处理状态分布与按负责人流转情况（仅活跃未删除需求）。 */
+  getDashboardStats?(pool: SourcePool, months: number, now: Date): Promise<RequirementDashboardStats>;
   // 按 openapi /api/requirements 查询参数检索（q 匹配标题，游标按 created_at,id 倒序）
   search(query: {
     q?: string;
@@ -596,6 +643,8 @@ export interface RequirementQueryRepository {
     pushState?: PushState;
     /** 处理状态筛选（active / suppressed / suppressed_duplicate / suppressed_ignored）。 */
     processingState?: string;
+    /** PRD-40 (0038)：业务处理状态筛选（支持多值）。 */
+    workStatuses?: WorkStatus[];
     /** 生效优先级筛选：人工覆盖优先于当前评分版本。 */
     priority?: PriorityLevel;
     /** 5c-1 来源筛选：chat_paste 由 web_manual + source_payload.intakeOrigin 判定。 */
@@ -623,12 +672,13 @@ export interface RequirementQueryRepository {
   get(id: string): Promise<RequirementRecord | null>;
   // 0034：我的需求计数（含已压制、不含已删除），按池拆分；owner 口径=人工负责人或唯一活跃的 TB 执行人映射。
   mineCounts?(ownerFeishuUserId: string): Promise<{ product: number; group: number; total: number; suppressed: number }>;
-  // 0034：逻辑删除（只允许当前有效负责人）；ownerFeishuUserId 是经平台身份转换后的飞书 user_id。
-  // deleted_by 存登录身份（妙搭 userId），还原权限不依赖飞书身份解析服务。
+  // 0034 / PRD-40：逻辑删除（PRD-40 起所有登录用户均可删除；deleted_by 存登录身份，仅删除人可还原）。
   // M7/M8：传入 audit 时在同一事务内写审计，重放不写。
-  markDeleted?(input: { requirementId: string; ownerFeishuUserId: string; deletedBy: string; at: string; audit?: RequirementLifecycleAudit }): Promise<RequirementLifecycleOutcome>;
+  markDeleted?(input: { requirementId: string; ownerFeishuUserId?: string; deletedBy: string; at: string; audit?: RequirementLifecycleAudit }): Promise<RequirementLifecycleOutcome>;
   // 0034：还原（只有删除人能还原）；deleterUserId 与 deleted_by 同口径（妙搭 userId）。
   restoreDeleted?(input: { requirementId: string; deleterUserId: string; audit?: RequirementLifecycleAudit }): Promise<RequirementLifecycleOutcome>;
+  // PRD-40 (0038)：更新平台内 7 态业务处理状态；已删除返回 deleted；不触发模型/Base/通知。
+  updateWorkStatus?(input: { requirementId: string; workStatus: WorkStatus; at: string; audit?: RequirementLifecycleAudit }): Promise<RequirementWorkStatusOutcome>;
   // 同步幂等查找：返回流水线推进所需的最小字段；deleted 用于在 upsert 前整条跳过已删除需求。
   findForSync(sourceConfigId: string, teambitionRequirementId: string): Promise<{
     id: string;

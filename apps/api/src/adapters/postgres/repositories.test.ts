@@ -805,14 +805,13 @@ test("Wave 2: upsertRequirement preserves manually_mapped owner_state when TB ex
   assert.match(upsert.sql, /WHEN requirements\.owner_state='manually_mapped' AND requirements\.manual_owner_feishu_user_id IS NOT NULL THEN 'manually_mapped'/);
 });
 
-test("Wave 2: ownerMatchSql falls back from tb_user_id to normalized_name across search, mineCounts, and markDeleted", async () => {
+test("Wave 2: ownerMatchSql falls back from tb_user_id to normalized_name across search and mineCounts", async () => {
   const { pool, calls } = recordingPool();
   const store = new PostgresRepositories(pool).requirements;
   await store.search({ ownerFeishuUserId: "feishu-1", limit: 10 });
   await store.mineCounts("feishu-1");
-  await store.markDeleted({ requirementId: "r1", ownerFeishuUserId: "feishu-1", deletedBy: "u1", at: "2026-11-26T00:00:00.000Z" });
   const ownerQueries = calls.filter((c) => c.sql.includes("manual_owner_feishu_user_id"));
-  assert.equal(ownerQueries.length, 3);
+  assert.equal(ownerQueries.length, 2);
   for (const call of ownerQueries) {
     assert.match(call.sql, /pm\.teambition_user_id=r\.executor_user_id/);
     assert.match(call.sql, /pm\.normalized_name=lower\(regexp_replace\(btrim\(r\.executor_name\)/);

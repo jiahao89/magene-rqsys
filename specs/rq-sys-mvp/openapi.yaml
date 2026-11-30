@@ -52,16 +52,25 @@ paths:
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/overview/metrics:
     get:
-      summary: Get full-dataset workflow counts and AI status, excluding synthetic acceptance fixtures
+      summary: Get full-dataset dashboard metrics, workflow counts, and AI status, excluding synthetic acceptance fixtures
       description: >-
-        Pipeline counts are independent of requirement-list pagination. The `ai` block reports the
-        provider configuration state, the analysis quota-pause state, and provider call attempts.
-        Counts are call attempts (analysis runs and chat-intake attempts), not token usage; `today`
-        is the Asia/Shanghai calendar day. Status precedence: unconfigured > paused > ok. A call
-        still running has no result yet, so lastCall.result is null for it. If the statistics
-        aggregation itself fails, the endpoint still returns 200 with `counts`; the ai block then
-        reports status "unavailable" with statsAvailable false, zero counts and null details so
-        the client can degrade only the AI card.
+        Pipeline counts and dashboard aggregations are independent of requirement-list pagination.
+        PRD-40 (2026-11-30) adds pool scoping (`pool=product|group`, default `product`) and
+        `months=6|12` (default `6`) for monthly new counts, 7-state work-status counts, and
+        per-owner flow progress. The `ai` block reports the provider configuration state, the
+        analysis quota-pause state, and provider call attempts. Counts are call attempts (analysis
+        runs and chat-intake attempts), not token usage; `today` is the Asia/Shanghai calendar day.
+        Status precedence: unconfigured > paused > ok. A call still running has no result yet, so
+        lastCall.result is null for it. If the statistics aggregation itself fails, the endpoint
+        still returns 200 with `counts`; the ai block then reports status "unavailable" with
+        statsAvailable false, zero counts and null details so the client can degrade only the AI card.
+      parameters:
+        - $ref: '#/components/parameters/Pool'
+        - name: months
+          in: query
+          required: false
+          description: Number of recent Asia/Shanghai calendar months to include in `monthlyNew` (6 or 12, default 6).
+          schema: { type: integer, enum: [6, 12], default: 6 }
       responses:
         '200':
           description: Persisted counts independent of requirement-list pagination
@@ -432,6 +441,13 @@ paths:
           in: query
           description: Derived duplicate/ignored processing state; omit to include every requirement.
           schema: { type: string, enum: [active, suppressed] }
+        - name: workStatus
+          in: query
+          description: >-
+            PRD-40 (0038) business work status filter: single WorkStatus value, comma-separated
+            WorkStatus values, or dashboard group alias (analyzing_group, executing_group,
+            implemented_group).
+          schema: { type: string, maxLength: 200 }
         - name: priority
           in: query
           description: Effective priority (manual override wins over the current score version). Combine with sort=priority_asc for the triage view.
@@ -953,13 +969,14 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
     delete:
-      summary: Logically delete one requirement (0034)
+      summary: Logically delete one requirement (0034; updated by PRD-40)
       description: >-
-        Only the current owner may delete (manual owner first, otherwise the unique active TB executor
-        mapping). The row is not removed: deleted_at is set and deleted_by stores the signed-in
-        Miaoda user id (auth.actor.id), so restoring never depends on Feishu identity resolution.
-        The sync chain skips the row entirely, and later analysis/push/notification work stops.
-        Base rows are left untouched. Idempotent for the same person (replayed=true).
+        PRD-40 (2026-11-30): Any signed-in user may logically delete a requirement (aligned with
+        D-04 tenant-wide access). The row is not removed: deleted_at is set and deleted_by stores
+        the signed-in Miaoda user id (auth.actor.id), so restoring stays scoped to the person who
+        deleted it and never depends on Feishu identity resolution. The sync chain skips the row
+        entirely, and later analysis/push/notification work stops. Base rows are left untouched.
+        Idempotent for the same person (replayed=true).
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -1008,6 +1025,42 @@ paths:
         '403': { description: Caller is not the person who deleted it. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The requirement is no longer in the recycle bin (already restored or never deleted); refresh the list. }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/requirements/{id}/work-status:
+    patch:
+      summary: Update RQ-Sys business work status (PRD-40 / 0038)
+      description: >-
+        Updates the 7-state business processing status (`work_status`) stored in RQ-Sys.
+        Any signed-in user may transition freely between the 7 states. Does not call AI models,
+        does not write back to Feishu Base, does not send notifications, and does not alter
+        pipeline or duplicate-suppression states. Writes audit event `requirement.work_status_changed`.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workStatus]
+              properties:
+                workStatus: { $ref: '#/components/schemas/WorkStatus' }
+      responses:
+        '200':
+          description: Work status updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, workStatus, workStatusUpdatedAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  workStatus: { $ref: '#/components/schemas/WorkStatus' }
+                  workStatusUpdatedAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Logically deleted requirement cannot change workStatus (REQUIREMENT_DELETED). }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/requirements/{id}/assessments:
     get:
@@ -1987,6 +2040,51 @@ components:
               type: object
               properties: { p0: { type: number }, p1: { type: number }, p2: { type: number } }
             formulaText: { type: string }
+        pool:
+          $ref: '#/components/schemas/SourcePool'
+        workStatusCounts:
+          type: object
+          description: PRD-40 业务处理状态统计（仅统计当前池内活跃且未删除需求）。
+          properties:
+            pendingAnalysis: { type: integer, minimum: 0 }
+            analyzing: { type: integer, minimum: 0 }
+            deferred: { type: integer, minimum: 0 }
+            analysisDone: { type: integer, minimum: 0 }
+            inDevelopment: { type: integer, minimum: 0 }
+            devDone: { type: integer, minimum: 0 }
+            launched: { type: integer, minimum: 0 }
+            analyzingGroup: { type: integer, minimum: 0, description: pendingAnalysis + analyzing }
+            executingGroup: { type: integer, minimum: 0, description: analysisDone + inDevelopment + devDone }
+            implementedGroup: { type: integer, minimum: 0, description: launched }
+            currentMonthNew: { type: integer, minimum: 0 }
+        monthlyNew:
+          type: array
+          description: PRD-40 近 6/12 个月每月新增活跃需求数（Asia/Shanghai 月份，空月补 0）。
+          items:
+            type: object
+            properties:
+              month: { type: string, example: '2026-11' }
+              count: { type: integer, minimum: 0 }
+            required: [month, count]
+        ownerFlow:
+          type: array
+          description: PRD-40 按当前有效负责人聚合的需求流转进展（含未分配汇总行）。
+          items:
+            type: object
+            properties:
+              ownerKey: { type: string }
+              ownerName: { type: string }
+              unassigned: { type: boolean }
+              total: { type: integer, minimum: 0 }
+              pendingAnalysis: { type: integer, minimum: 0 }
+              analyzing: { type: integer, minimum: 0 }
+              deferred: { type: integer, minimum: 0 }
+              analysisDone: { type: integer, minimum: 0 }
+              inDevelopment: { type: integer, minimum: 0 }
+              devDone: { type: integer, minimum: 0 }
+              launched: { type: integer, minimum: 0 }
+              completionRate: { type: number, minimum: 0, maximum: 100 }
+            required: [ownerKey, ownerName, unassigned, total, pendingAnalysis, analyzing, deferred, analysisDone, inDevelopment, devDone, launched, completionRate]
       required: [total, pullSynced, analysisAnalyzed, ownerResolved, pushPushed, failed, suppressed, priority, priorityRule]
     OpsJob:
       type: object
@@ -2020,6 +2118,10 @@ components:
     PushState:
       type: string
       enum: [pending, running, pushed, failed]
+    WorkStatus:
+      type: string
+      description: PRD-40 (0038) RQ-Sys 平台内业务处理状态（独立于同步流水线状态，不回写飞书 Base）。
+      enum: [pending_analysis, analyzing, deferred, analysis_done, in_development, dev_done, launched]
     BaseLink:
       type: object
       description: Read-only Feishu Base entry shown on the data-source page; null URL when unconfigured.
@@ -2165,6 +2267,9 @@ components:
         sourceRequirementId: { type: [string, 'null'] }
         # 重复决策派生的处理状态；active 时 resolution 为 null。
         processingState: { type: string, enum: [active, suppressed_duplicate, suppressed_ignored] }
+        # PRD-40 (0038)：RQ-Sys 平台内 7 态业务处理状态（默认 pending_analysis，独立于流水线与 Base）。
+        workStatus: { $ref: '#/components/schemas/WorkStatus' }
+        workStatusUpdatedAt: { type: [string, 'null'], format: date-time }
         # 0034：逻辑删除生命周期（独立于 processing_state，TB 同步不会复活）。
         deletedAt: { type: [string, 'null'], format: date-time }
         deletedBy:

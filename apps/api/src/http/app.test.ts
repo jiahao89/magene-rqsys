@@ -115,7 +115,7 @@ test("overview metrics return full pipeline counts and require an authenticated 
    const response = await handleApiRequest(new Request("http://localhost/api/overview/metrics"), d);
    assert.equal(response.status, 200);
    const body = await response.json() as { counts: unknown; ai: { status: string } };
-   assert.deepEqual(body.counts, { total: 311, pullSynced: 311, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0, pushFailed: 0, pushPending: 0, suppressed: 5, priority: { P0: 0, P1: 0, P2: 0, P3: 0, scored: 0, legacy: 0, unscored: 0 }, priorityRule: null });
+   assert.deepEqual(body.counts, { total: 311, pullSynced: 311, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0, pushFailed: 0, pushPending: 0, suppressed: 5, priority: { P0: 0, P1: 0, P2: 0, P3: 0, scored: 0, legacy: 0, unscored: 0 }, pool: "product", priorityRule: null });
    // 没有密钥时状态是未配置，计数区块不受影响。
    assert.equal(body.ai.status, "unconfigured");
  });
@@ -1534,23 +1534,20 @@ test("0034 mine list and counts resolve the platform actor to a Feishu user_id",
   assert.deepEqual(await empty.json(), { items: [], nextCursor: null, identityResolved: false });
 });
 
-test("0034 delete and restore go through the Feishu identity and map lifecycle outcomes", async () => {
+test("0034 / PRD-40 delete allows any signed-in user without Feishu identity resolution and restore stays scoped to deleter", async () => {
   const d = makeDependencies();
   const calls: unknown[] = [];
   const nowIso = "2026-10-08T00:00:00.000Z";
-  d.feishuUserSelections = { resolve: async () => ({ feishuUserId: "feishu-1", feishuIdType: "user_id", name: "我" }) };
-  (d.repositories!.requirements as unknown as { markDeleted: (input: unknown) => Promise<unknown> }).markDeleted = async (input) => { calls.push(input); return { outcome: "deleted", requirement: { ...requirement, deletedAt: nowIso, deletedBy: "feishu-1" } }; };
+  (d.repositories!.requirements as unknown as { markDeleted: (input: unknown) => Promise<unknown> }).markDeleted = async (input) => { calls.push(input); return { outcome: "deleted", requirement: { ...requirement, deletedAt: nowIso, deletedBy: "actor-1" } }; };
   (d.repositories!.requirements as unknown as { restoreDeleted: (input: unknown) => Promise<unknown> }).restoreDeleted = async (input) => { calls.push(input); return { outcome: "restored", requirement: { ...requirement, deletedAt: null, deletedBy: null } }; };
 
   const deleted = await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}`, { method: "DELETE" }), d);
   assert.equal(deleted.status, 200);
   assert.deepEqual(await deleted.json(), { requirementId: requirement.id, deletedAt: nowIso, deletedBy: "actor-1", replayed: false });
-  const deleteCall = calls[0] as { requirementId: string; ownerFeishuUserId: string; deletedBy: string; at: string; audit: { actorId: string; occurredAt: string } };
+  const deleteCall = calls[0] as { requirementId: string; deletedBy: string; at: string; audit: { actorId: string; occurredAt: string } };
   assert.equal(deleteCall.requirementId, requirement.id);
-  assert.equal(deleteCall.ownerFeishuUserId, "feishu-1", "负责人匹配仍用飞书 user_id");
   assert.equal(deleteCall.deletedBy, "actor-1", "deleted_by 存登录身份（妙搭 userId）");
   assert.equal(deleteCall.at, nowIso);
-  // M7：审计随删除一起传给仓储，在同一事务里写；审计 id 由仓储生成，调用方不传。
   assert.equal(deleteCall.audit.actorId, "actor-1");
   assert.equal(deleteCall.audit.occurredAt, nowIso);
   assert.equal("id" in deleteCall.audit, false);
@@ -1571,20 +1568,84 @@ test("0034 delete and restore go through the Feishu identity and map lifecycle o
   assert.equal(gone.status, 409);
   assert.equal((await gone.json() as { error: { code: string } }).error.code, "CONFLICT");
 
-  // 不是当前负责人 → 403；身份无法解析 → 403/503（不拿平台 id 猜归属）。
+  // 已被他人删除 → 403。
   const forbidden = makeDependencies();
-  forbidden.feishuUserSelections = { resolve: async () => ({ feishuUserId: "feishu-1", feishuIdType: "user_id", name: "我" }) };
   (forbidden.repositories!.requirements as unknown as { markDeleted: () => Promise<unknown> }).markDeleted = async () => ({ outcome: "forbidden" });
   assert.equal((await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}`, { method: "DELETE" }), forbidden)).status, 403);
+});
 
-  const unresolved = makeDependencies();
-  unresolved.feishuUserSelections = { resolve: async () => null };
-  (unresolved.repositories!.requirements as unknown as { markDeleted: () => Promise<unknown> }).markDeleted = async () => ({ outcome: "deleted", requirement });
-  assert.equal((await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}`, { method: "DELETE" }), unresolved)).status, 403);
+test("PRD-40 PATCH /api/requirements/:id/work-status validates enum, updates freely, and blocks deleted rows", async () => {
+  const d = makeDependencies();
+  const nowIso = "2026-10-08T00:00:00.000Z";
+  const updates: unknown[] = [];
+  (d.repositories!.requirements as unknown as { updateWorkStatus: (input: unknown) => Promise<unknown> }).updateWorkStatus = async (input) => {
+    updates.push(input);
+    const { workStatus } = input as { workStatus: string };
+    return { outcome: "updated", previousStatus: "pending_analysis", requirement: { ...requirement, workStatus, workStatusUpdatedAt: nowIso } };
+  };
 
-  const noService = makeDependencies();
-  (noService.repositories!.requirements as unknown as { markDeleted: () => Promise<unknown> }).markDeleted = async () => ({ outcome: "deleted", requirement });
-  assert.equal((await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}`, { method: "DELETE" }), noService)).status, 503);
+  const ok = await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}/work-status`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workStatus: "in_development" }),
+  }), d);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { id: requirement.id, workStatus: "in_development", workStatusUpdatedAt: nowIso });
+  assert.equal((updates[0] as { workStatus: string }).workStatus, "in_development");
+
+  const bad = await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}/work-status`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workStatus: "invalid_status" }),
+  }), d);
+  assert.equal(bad.status, 400);
+
+  const deletedDep = makeDependencies();
+  (deletedDep.repositories!.requirements as unknown as { updateWorkStatus: () => Promise<unknown> }).updateWorkStatus = async () => ({ outcome: "deleted" });
+  const deletedRes = await handleApiRequest(new Request(`http://localhost/api/requirements/${requirement.id}/work-status`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workStatus: "launched" }),
+  }), deletedDep);
+  assert.equal(deletedRes.status, 409);
+});
+
+test("PRD-40 GET /api/overview/metrics supports pool/months and returns dashboard stats; GET /api/requirements expands workStatus group alias", async () => {
+  const d = makeDependencies();
+  const received: { pool?: string | undefined; months?: number | undefined; workStatuses?: string[] | undefined } = {};
+  (d.repositories!.requirements as unknown as { getPipelineCounts: (pool?: string) => Promise<unknown> }).getPipelineCounts = async (pool) => {
+    received.pool = pool;
+    return { total: 5, pullSynced: 5, analysisAnalyzed: 5, ownerResolved: 4, pushPushed: 4, failed: 0, pushFailed: 0, pushPending: 1, suppressed: 0, priority: { P0: 1, P1: 2, P2: 1, P3: 1, scored: 5, legacy: 0, unscored: 0 } };
+  };
+  (d.repositories!.requirements as unknown as { getDashboardStats: (pool: string, months: number) => Promise<unknown> }).getDashboardStats = async (pool, months) => {
+    received.months = months;
+    return {
+      pool,
+      workStatusCounts: { pendingAnalysis: 1, analyzing: 1, deferred: 0, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 1, analyzingGroup: 2, executingGroup: 2, implementedGroup: 1, currentMonthNew: 3 },
+      monthlyNew: [{ month: "2026-11", count: 3 }],
+      ownerFlow: [{ ownerKey: "张三", ownerName: "张三", unassigned: false, total: 5, pendingAnalysis: 1, analyzing: 1, deferred: 0, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 1, completionRate: 20 }],
+    };
+  };
+  (d.repositories!.requirements as unknown as { search: (q: { workStatuses?: string[] }) => Promise<unknown> }).search = async (q) => {
+    received.workStatuses = q.workStatuses;
+    return { items: [], nextCursor: null };
+  };
+
+  await withAiKey(undefined, async () => {
+    const res = await handleApiRequest(new Request("http://localhost/api/overview/metrics?pool=group&months=12"), d);
+    assert.equal(res.status, 200);
+    const body = await res.json() as { counts: { pool: string; workStatusCounts: { analyzingGroup: number }; monthlyNew: unknown[]; ownerFlow: unknown[] } };
+    assert.equal(received.pool, "group");
+    assert.equal(received.months, 12);
+    assert.equal(body.counts.pool, "group");
+    assert.equal(body.counts.workStatusCounts.analyzingGroup, 2);
+    assert.equal(body.counts.monthlyNew.length, 1);
+    assert.equal(body.counts.ownerFlow.length, 1);
+  });
+
+  const listRes = await handleApiRequest(new Request("http://localhost/api/requirements?workStatus=executing_group"), d);
+  assert.equal(listRes.status, 200);
+  assert.deepEqual(received.workStatuses, ["analysis_done", "in_development", "dev_done"]);
 });
 
 test("0034 a deleted requirement's detail only reveals deletedBy to the deleter and always reports canRestore", async () => {

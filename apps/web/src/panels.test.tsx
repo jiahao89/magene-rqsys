@@ -622,17 +622,13 @@ describe("RequirementsPanel (ticket 17)", () => {
     const listRow = title.closest("tr");
     if (!listRow) throw new Error("Requirement row was not rendered");
     expect(within(listRow).getByText("Ada")).toBeInTheDocument();
-    // 四阶段中文徽标；英文原值放在 title 上，便于排查。
-    expect(within(listRow).getByTitle("同步：已同步（synced）")).toBeInTheDocument();
-    expect(within(listRow).getByTitle("AI 分析：已分析（analyzed）")).toBeInTheDocument();
-    expect(within(listRow).getByTitle("负责人：已自动匹配（auto_mapped）")).toBeInTheDocument();
-    expect(within(listRow).getByTitle("推送：已推送（pushed）")).toBeInTheDocument();
+    // PRD-40：列表「处理状态」列展示 7 态业务处理状态（默认待分析），原 4 枚技术流水线标签收敛至详情页。
+    expect(within(listRow).getByText("待分析")).toBeInTheDocument();
+    expect(within(listRow).queryByTitle("同步：已同步（synced）")).not.toBeInTheDocument();
     expect(within(listRow).getByText(/\d{4}/)).toBeInTheDocument();
-    // 行内唯一的交互是负责人单元格：点击直接进入分配，不必先进详情。
-    const ownerButton = within(listRow).getByRole("button", { name: /Ada/ });
-    expect(ownerButton).toHaveAttribute("title", "变更负责人");
-    // 除负责人外不再有其他行内操作按钮；整行本身仍是进入详情的入口。
-    expect(within(listRow).getAllByRole("button")).toHaveLength(1);
+    // PRD-40：「操作」栏固定提供「修改负责人」与「删除」两个按钮。
+    expect(within(listRow).getByRole("button", { name: "修改负责人" })).toBeInTheDocument();
+    expect(within(listRow).getByRole("button", { name: "删除" })).toBeInTheDocument();
 
     await openFirstRow();
 
@@ -1283,20 +1279,20 @@ describe("RequirementsPanel (ticket 17)", () => {
 
     fireEvent.change(screen.getByLabelText("搜索需求标题"), { target: { value: "报表" } });
     await chooseArcoOption("TB负责人筛选", "毕梓浩");
-    await chooseArcoOption("同步状态筛选", "已同步");
+    await chooseArcoOption("处理状态筛选", "分析中");
     fireEvent.click(screen.getByRole("button", { name: "筛选" }));
 
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("title")).toBe("报表"));
     const params = new URLSearchParams(window.location.search);
     expect(params.get("owner")).toBe("毕梓浩");
-    expect(params.get("pull")).toBe("synced");
+    expect(params.get("workStatus")).toBe("analyzing");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("q=%E6%8A%A5%E8%A1%A8"), expect.anything()));
 
     view.unmount();
     render(<RequirementsPanel onRefresh={() => undefined} />);
     expect(((await screen.findByLabelText("搜索需求标题")) as HTMLInputElement).value).toBe("报表");
     expect(arcoSelectText("TB负责人筛选")).toContain("毕梓浩");
-    expect(arcoSelectText("同步状态筛选")).toContain("已同步");
+    expect(arcoSelectText("处理状态筛选")).toContain("分析中");
 
     // 从筛选后的列表进入详情：URL 同时带筛选与 requirement，可刷新/分享直达。
     await openFirstRow();
@@ -1623,17 +1619,16 @@ describe("RequirementsPanel (ticket 17)", () => {
     expect(noChannelBadge?.querySelector(".source-badge-channel")).toBeNull();
   });
 
-  it("opens the detail page with the owner picker from a pending-owner row action", async () => {
+  it("opens the quick-assign modal from a pending-owner row action without navigating to detail", async () => {
     const pending = { ...row, pipeline: { ...row.pipeline, owner: "pending_mapping", push: "pending" } };
     mockPanel({ rows: [pending], detailBody: detail({ pipeline: pending.pipeline, ownerName: null }) });
     render(<RequirementsPanel onRefresh={() => undefined} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "分配" }));
+    fireEvent.click(await screen.findByRole("button", { name: "指派负责人" }));
 
-    expect(await screen.findByRole("heading", { name: "需要报表" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "分配 / 变更负责人" })).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("指派负责人并推送飞书")).toBeInTheDocument();
     expect(screen.getByLabelText("选择负责人")).toBeVisible();
-    expect(window.location.search).toContain("requirement=req-1");
+    expect(window.location.search).not.toContain("requirement=req-1");
   });
 
   it("shows AI advice as cards and keeps evidence/inference/history in the folded audit area", async () => {
@@ -1760,11 +1755,14 @@ describe("RequirementsPanel (ticket 17)", () => {
     });
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
-    expect(within(await screen.findByRole("group", { name: "处理状态" })).getByText("待分析")).toBeInTheDocument();
+    // 流水线技术状态收敛至详情页「同步与推送状态」折叠区；折叠头摘要实时反映状态变化。
+    expect(await screen.findByText(/同步与推送状态/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("同步与推送状态"));
+    expect(within(await screen.findByRole("group", { name: "同步与推送状态" })).getByText("待分析")).toBeInTheDocument();
     completed = true;
     fireEvent.click(screen.getByRole("button", { name: "刷新" }));
-    await waitFor(() => expect(within(screen.getByRole("group", { name: "处理状态" })).getByText("已分析")).toBeInTheDocument());
-    const refreshed = within(screen.getByRole("group", { name: "处理状态" }));
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "同步与推送状态" })).getByText("已分析")).toBeInTheDocument());
+    const refreshed = within(screen.getByRole("group", { name: "同步与推送状态" }));
     expect(refreshed.getByText("已自动匹配")).toBeInTheDocument();
     expect(refreshed.getByText("已推送")).toBeInTheDocument();
   });
@@ -1806,7 +1804,8 @@ describe("RequirementsPanel (ticket 17)", () => {
     });
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
-    const status = within(await screen.findByRole("group", { name: "处理状态" }));
+    fireEvent.click(await screen.findByText("同步与推送状态"));
+    const status = within(await screen.findByRole("group", { name: "同步与推送状态" }));
     expect(status.getByText("已手动匹配")).toBeInTheDocument();
     expect(status.getByText("推送失败")).toBeInTheDocument();
     expect(status.getByTitle("负责人：已手动匹配（manually_mapped）")).toBeInTheDocument();
@@ -1864,10 +1863,10 @@ describe("RequirementsPanel (ticket 17)", () => {
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await screen.findByText("需要报表");
 
-    // 查询表单式 toolbar：搜索 + 负责人 + 同步状态 常驻，其余收进「更多筛选」
+    // 查询表单式 toolbar：搜索 + 负责人 + 业务处理状态 常驻，同步状态等技术字段收进「更多筛选」
     expect(screen.getByLabelText("搜索需求标题")).toBeInTheDocument();
     expect(screen.getByLabelText("TB负责人筛选")).toBeInTheDocument();
-    expect(screen.getByLabelText("同步状态筛选")).toBeInTheDocument();
+    expect(screen.getByLabelText("处理状态筛选")).toBeInTheDocument();
     // ARCO-05：details/summary 改为受控按钮 + 条件渲染；aria-expanded/aria-controls 表达展开状态。
     const moreFiltersButton = screen.getByRole("button", { name: /更多筛选/ });
     expect(moreFiltersButton).toHaveAttribute("aria-expanded", "false");
@@ -1877,6 +1876,7 @@ describe("RequirementsPanel (ticket 17)", () => {
     expect(moreFiltersButton).toHaveAttribute("aria-controls", "requirement-more-filters");
     const moreFilters = document.getElementById("requirement-more-filters");
     if (!moreFilters) throw new Error("更多筛选区域未渲染");
+    expect(within(moreFilters).getByLabelText("同步状态筛选")).toBeInTheDocument();
     expect(within(moreFilters).getByLabelText("负责人筛选")).toBeInTheDocument();
     expect(within(moreFilters).getByLabelText("分析状态筛选")).toBeInTheDocument();
     expect(within(moreFilters).getByLabelText("推送状态筛选")).toBeInTheDocument();

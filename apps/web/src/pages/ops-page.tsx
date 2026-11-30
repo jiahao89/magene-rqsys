@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert as ArcoAlert, Button as ArcoButton, Card as ArcoCard, Empty as ArcoEmpty, Grid as ArcoGrid, Input as ArcoInput, Radio as ArcoRadio, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
 import { RefreshCw } from "lucide-react";
-import { getGates, getOpsJobs, getOpsMetrics, getReadiness, isAbortError, setGate, type GatesResponse, type OpsJob, type OpsMetrics, type RequirementPool } from "../api";
+import { getGates, getOpsJobs, getOpsMetrics, getOverviewMetrics, getReadiness, isAbortError, setGate, type GatesResponse, type OpsJob, type OpsMetrics, type OverviewAiStatus, type RequirementPool } from "../api";
+import { AiStatusCard } from "../overview-ai";
 import { SkeletonTableRows } from "../skeleton";
 import { errorText, StateBanner, timeLabel, type LoadState } from "../panel-shared";
 
@@ -34,6 +35,7 @@ export function OpsPanel() {
   const [items, setItems] = useState<{ failed: OpsJob[]; stuck: OpsJob[] } | null>(null);
   const [migrations, setMigrations] = useState<Awaited<ReturnType<typeof getReadiness>>["migrations"] | null>(null);
   const [metrics, setMetrics] = useState<OpsMetrics | null>(null);
+  const [aiStatus, setAiStatus] = useState<OverviewAiStatus | null>(null);
   const [gates, setGates] = useState<GatesResponse | null>(null);
   const [gatesLoadState, setGatesLoadState] = useState<LoadState>("loading");
   const [gateEditing, setGateEditing] = useState<string | null>(null);
@@ -54,17 +56,19 @@ export function OpsPanel() {
     const controller = new AbortController();
     loadControllerRef.current = controller;
     setLoadState("loading"); setGatesLoadState("loading"); setLoadError(null);
-    const [jobsResult, readyResult, metricsResult, gatesResult] = await Promise.allSettled([
+    const [jobsResult, readyResult, metricsResult, gatesResult, overviewResult] = await Promise.allSettled([
       getOpsJobs({ limit: 50, pool: pool === "group" ? "group" : undefined, signal: controller.signal }),
       getReadiness(undefined, controller.signal),
       getOpsMetrics({ days, pool: pool === "group" ? "group" : undefined, signal: controller.signal }),
       pool === "product" ? getGates(undefined, controller.signal) : Promise.resolve(null),
+      getOverviewMetrics(undefined, controller.signal),
     ]);
     if (version !== loadRequestVersion.current || controller.signal.aborted) return;
     if (jobsResult.status === "fulfilled") { setItems(jobsResult.value.items); setLoadState("ready"); }
     else if (!isAbortError(jobsResult.reason)) { setItems(null); setLoadError(errorText(jobsResult.reason)); setLoadState("error"); }
     setMigrations(readyResult.status === "fulfilled" ? readyResult.value.migrations ?? null : null);
     setMetrics(metricsResult.status === "fulfilled" ? metricsResult.value : null);
+    setAiStatus(overviewResult.status === "fulfilled" ? overviewResult.value.ai ?? null : null);
     if (gatesResult.status === "fulfilled" && gatesResult.value && Array.isArray(gatesResult.value.gates)) {
       setGates(gatesResult.value); setGatesLoadState("ready");
     } else {
@@ -112,6 +116,7 @@ export function OpsPanel() {
       : <ArcoTag color="gray">不可用</ArcoTag>;
 
   return <div className="ops-stack">
+    <AiStatusCard ai={aiStatus} loadState={loadState} onExpire={() => void load()} />
     <ArcoCard bordered={false} className="rq-card">
       <div className="ops-toolbar">
         <ArcoSpace size={10} wrap align="center">

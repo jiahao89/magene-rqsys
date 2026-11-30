@@ -22,6 +22,49 @@ export interface OverviewAiStatus {
   lastCall: { at: string | null; kind: "analysis" | "chat_intake" | null; result: "succeeded" | "failed" | null };
 }
 
+export type WorkStatus =
+  | "pending_analysis"
+  | "analyzing"
+  | "deferred"
+  | "analysis_done"
+  | "in_development"
+  | "dev_done"
+  | "launched";
+
+export interface WorkStatusCounts {
+  pendingAnalysis: number;
+  analyzing: number;
+  deferred: number;
+  analysisDone: number;
+  inDevelopment: number;
+  devDone: number;
+  launched: number;
+  analyzingGroup: number;
+  executingGroup: number;
+  implementedGroup: number;
+  currentMonthNew: number;
+}
+
+export interface MonthlyNewPoint {
+  month: string;
+  count: number;
+}
+
+export interface OwnerFlowRow {
+  ownerKey: string;
+  ownerName: string;
+  unassigned: boolean;
+  total: number;
+  pendingAnalysis: number;
+  analyzing: number;
+  deferred: number;
+  analysisDone: number;
+  inDevelopment: number;
+  devDone: number;
+  launched: number;
+  completionRate: number;
+}
+
 export interface OverviewMetrics {
   total: number;
   pullSynced: number;
@@ -33,6 +76,14 @@ export interface OverviewMetrics {
   failed: number;
   /** 已压制（重复/忽略）数量；不计入上面的阶段与优先级统计（验收 #27）。 */
   suppressed: number;
+  /** PRD-40：当前看板统计池标识。 */
+  pool?: RequirementPool;
+  /** PRD-40：7 态业务处理状态及三大核心分组计数。 */
+  workStatusCounts?: WorkStatusCounts | null;
+  /** PRD-40：近 6/12 个月每月新增活跃需求趋势。 */
+  monthlyNew?: MonthlyNewPoint[] | null;
+  /** PRD-40：按当前有效负责人聚合的需求流转进展。 */
+  ownerFlow?: OwnerFlowRow[] | null;
   /** 总览分级统计：人工优先级覆盖 > 当前评分；无评分时使用最近一次已分析优先级（legacy）。 */
   priority?: { P0: number; P1: number; P2: number; P3: number; scored: number; legacy: number; unscored: number } | null;
   /** 当前已发布评分规则；规则未发布时为 null。 */
@@ -219,10 +270,15 @@ export function getHealth(fetcher: typeof fetch = fetch, signal?: AbortSignal): 
   return requestJson<HealthResponse>("/api/health/ready", fetcher, signal);
 }
 
-export async function getOverviewMetrics(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<OverviewMetrics> {
+export async function getOverviewMetrics(
+  fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
+  options?: { pool?: RequirementPool; months?: 6 | 12 },
+): Promise<OverviewMetrics> {
   // 契约：GET /api/overview/metrics 返回 { counts, ai }；ai 在顶层，不在 counts 里。
   // 这里把它合并进返回对象；ai 缺失或格式异常不影响计数校验（总览卡片自行降级）。
-  const result = await requestJson<{ counts: OverviewMetrics; ai?: OverviewAiStatus | null }>("/api/overview/metrics", fetcher, signal);
+  const query = options ? buildSearch({ pool: options.pool, months: options.months }) : "";
+  const result = await requestJson<{ counts: OverviewMetrics; ai?: OverviewAiStatus | null }>(`/api/overview/metrics${query}`, fetcher, signal);
   const keys = ["total", "pullSynced", "analysisAnalyzed", "ownerResolved", "pushPushed", "failed"] as const;
   const rawCounts = result.counts as unknown as Record<string, unknown> | undefined;
   if (!result.counts || !rawCounts || keys.some((key) => !Number.isInteger(rawCounts[key]) || Number(rawCounts[key]) < 0)) {
@@ -685,6 +741,9 @@ export interface RequirementSummary {
   executorName?: string | null;
   sourceVersion: number;
   pipeline: { pull: string; analysis: string; owner: RequirementOwnerState; push: string };
+  /** PRD-40 (0038)：平台内 7 态业务处理状态；缺省视为 pending_analysis。 */
+  workStatus?: WorkStatus;
+  workStatusUpdatedAt?: string | null;
   /** 处理闸口状态；缺省视为 active（兼容后端未上线时的旧响应）。 */
   processingState?: RequirementProcessingState;
   /** Q4：上一次全量同步未再出现该需求的时间；只做提示。 */
@@ -785,6 +844,9 @@ export interface RequirementDetail {
   /** 由需求 ID 推导的 Teambition 任务地址（原始 payload 通常不含该字段）。 */
   sourceUrl?: string | null;
   id: string;
+  /** PRD-40 (0038)：平台内 7 态业务处理状态；缺省视为 pending_analysis。 */
+  workStatus?: WorkStatus;
+  workStatusUpdatedAt?: string | null;
   sourceRequirementId: string | null;
   sourceType: "teambition" | "web_manual" | "base_form";
   sourceChannel: string | null;
@@ -879,9 +941,22 @@ export async function exportRequirementsCsv(params: { q?: string; executorName?:
   return { csv: await response.text(), truncated: response.headers.get("x-rq-truncated") === "true" };
 }
 
-export async function listRequirements(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null }> {
-  const { fetcher = fetch, q, executorName, pullState, ownerState, analysisState, pushState, processingState, priority, source, sort, batchId, since, until, pool, limit, cursor, signal } = params;
-  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null }>(`/api/requirements${buildSearch({ q, executorName, pullState, ownerState, analysisState, pushState, processingState, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
+export async function listRequirements(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null }> {
+  const { fetcher = fetch, q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor, signal } = params;
+  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null }>(`/api/requirements${buildSearch({ q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
+}
+
+/** PRD-40 (0038)：更新需求平台内 7 态业务处理状态；不触碰 Base/通知/模型。 */
+export async function updateRequirementWorkStatus(
+  id: string,
+  workStatus: WorkStatus,
+  fetcher: typeof fetch = fetch,
+): Promise<{ id: string; workStatus: WorkStatus; workStatusUpdatedAt: string }> {
+  return patchJson<{ id: string; workStatus: WorkStatus; workStatusUpdatedAt: string }>(
+    `/api/requirements/${encodeURIComponent(id)}/work-status`,
+    { workStatus },
+    fetcher,
+  );
 }
 
 // ---------- PRD §4.13：我的需求与回收站 ----------

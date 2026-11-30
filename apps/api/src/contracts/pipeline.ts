@@ -54,6 +54,8 @@ export const RequirementListQuerySchema = z.object({
   pushState: z.enum(["pending", "running", "pushed", "failed"]).optional(),
   // 重复决策派生的处理状态筛选：active / suppressed（含 duplicate 与 ignored）。
   processingState: z.enum(["active", "suppressed"]).optional(),
+  // PRD-40 (0038)：平台内 7 态业务处理状态筛选（单值、逗号分隔多值或分组别名）。
+  workStatus: z.string().trim().min(1).max(200).optional(),
   // 优先级分诊视图（2026-11-06）：按生效优先级筛选；sort=priority_asc 时按 P0→P3 排序且不分页。
   priority: z.enum(["P0", "P1", "P2", "P3"]).optional(),
   // 0034：回收站视图（默认 false 排除已删除；true 时只返回本人删除的记录）。
@@ -74,6 +76,17 @@ export const RequirementListQuerySchema = z.object({
 });
 // I3-2：CSV 导出复用列表筛选，但不接受分页参数（服务端固定上限 5000 条）。
 export const RequirementExportQuerySchema = RequirementListQuerySchema.omit({ limit: true, cursor: true });
+
+// PRD-40 (0038)：PATCH /api/requirements/:id/work-status 请求体
+export const WorkStatusUpdateSchema = z.strictObject({
+  workStatus: z.enum(["pending_analysis", "analyzing", "deferred", "analysis_done", "in_development", "dev_done", "launched"]),
+});
+
+// PRD-40：GET /api/overview/metrics 查询参数
+export const OverviewMetricsQuerySchema = z.object({
+  pool: z.enum(["product", "group"]).default("product"),
+  months: z.coerce.number().int().refine((v) => v === 6 || v === 12, { message: "months must be 6 or 12" }).default(6),
+});
 
 
 // GET /api/audit 查询参数（date-time 允许 "+08:00" 等偏移，offset: true 对齐 RFC 3339）

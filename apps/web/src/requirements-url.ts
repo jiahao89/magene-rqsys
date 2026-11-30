@@ -18,6 +18,8 @@ export interface RequirementListFilters {
   push: string;
   /** 重复处理视图：all=全部，active=仅活跃（默认），suppressed=已压制（重复/忽略）。 */
   processingState: RequirementProcessingView;
+  /** PRD-40 (0038)：平台内业务处理状态筛选（单值、逗号多值或分组别名 analyzing_group/executing_group/implemented_group）。 */
+  workStatus: string;
   /** 优先级分诊视图（2026-11-06）：P0–P3 生效优先级筛选。 */
   priority: string;
   /** 5c-1 来源筛选：空=全部；teambition / web_manual / base_form / chat_paste。 */
@@ -65,6 +67,7 @@ export const emptyRequirementListFilters: RequirementListFilters = {
   ownerState: "",
   push: "",
   processingState: DEFAULT_PROCESSING_VIEW,
+  workStatus: "",
   priority: "",
   source: "",
   sort: "",
@@ -81,6 +84,7 @@ export const requirementFilterParams = [
   "ownerState",
   "push",
   "processingState",
+  "workStatus",
   "priority",
   "source",
   "sort",
@@ -99,6 +103,7 @@ export function readRequirementListFilters(search: string): RequirementListFilte
     ownerState: params.get("ownerState")?.trim() ?? "",
     push: params.get("push")?.trim() ?? "",
     processingState: parseRequirementProcessingView(params.get("processingState")),
+    workStatus: params.get("workStatus")?.trim() ?? "",
     priority: parseRequirementPriority(params.get("priority")),
     source: parseRequirementSource(params.get("source")),
     sort: params.get("sort") === "priority_asc" ? "priority_asc" : "",

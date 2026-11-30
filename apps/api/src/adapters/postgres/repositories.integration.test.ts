@@ -1000,10 +1000,8 @@ test("logical delete scopes my-requirements, survives a later upsert and restore
     assert.equal((await ctx.repos.requirements.mineCounts!("feishu-other")).product, 0);
 
     const lifecycleAudit = async () => (await ctx.repos.audit.search({ entityId: created.id, limit: 20 })).filter((e) => e.eventType.startsWith("requirement."));
-    // M7：审计与状态变更同一事务；没有权限时不写审计。审计 id 由仓储生成，调用方只给 actor/时间。
-    assert.equal((await ctx.repos.requirements.markDeleted!({ requirementId: created.id, ownerFeishuUserId: "feishu-other", deletedBy: "actor-1", at: "2026-10-08T00:00:30Z", audit: { actorId: "actor-1", occurredAt: "2026-10-08T00:00:30Z" } })).outcome, "forbidden");
-    assert.equal((await lifecycleAudit()).length, 0);
-    assert.equal((await ctx.repos.requirements.markDeleted!({ requirementId: created.id, ownerFeishuUserId: "feishu-owner", deletedBy: "actor-1", at: "2026-10-08T00:01:00Z", audit: { actorId: "actor-1", occurredAt: "2026-10-08T00:01:00Z" } })).outcome, "deleted");
+    // M7 / PRD-40：所有登录用户均可逻辑删除；审计与状态变更同一事务。
+    assert.equal((await ctx.repos.requirements.markDeleted!({ requirementId: created.id, deletedBy: "actor-1", at: "2026-10-08T00:01:00Z", audit: { actorId: "actor-1", occurredAt: "2026-10-08T00:01:00Z" } })).outcome, "deleted");
     const afterDelete = await lifecycleAudit();
     assert.deepEqual(afterDelete.map((e) => e.eventType), ["requirement.deleted"]);
     // deleted_by 存登录身份（妙搭 userId），审计补处理状态与是否已有 Base 行。

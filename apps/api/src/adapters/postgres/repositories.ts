@@ -9,7 +9,7 @@ import type {
   RequirementCollaborator, RequirementManualOwner, RequirementRecord, SourceConfigRecord, SourceSnapshotRecord, SyncBatchRecord, SyncItemAction,
   SyncItemRecord, SyncTrigger, AudienceLevel, RequirementScoreVersionRecord, BaseFormRequirementInput,
   SourcePool, SourceExecutorBinding } from "../../domain/persistence.js";
-import { normalizeScheduleTime, type AnalysisState, type OwnerState, type PullState, type PushState } from "../../domain/workflow.js";
+import { isWorkStatus, normalizeScheduleTime, type AnalysisState, type OwnerState, type PullState, type PushState, type WorkStatus } from "../../domain/workflow.js";
 import { assertTransition, canTransition } from "../../domain/transitions.js";
 import type { ResolvedSourceConfigUpdate } from "../../contracts/source.js";
 import { DEFAULT_FUNCTION_MODULES, DEFAULT_TEAM_MEMBERS, mergeTeamBindings, type TeamMappingRow, type TeamPersonBindingInput, type TeamPersonRecord } from "../../domain/team-directory.js";
@@ -19,7 +19,7 @@ import type {
   ModuleDictionaryRepository, PersonMappingRepository, PmSnapshotRepository,
   PipelineJobRepository, PriorityRuleRepository, RequirementQueryRepository, OpsMetricsRepository, SystemFlagRepository,
   RequirementSearchCursor, SourceConfigRepository, SourceSnapshotRepository, SyncBatchRepository, SyncItemRepository, TeamDirectoryRepository,
-  RequirementScoringRepository,
+  RequirementScoringRepository, RequirementDashboardStats,
 } from "../../application/repositories.js";
 import { encodeDeletedRequirementCursor, encodeRequirementCursor } from "../../application/requirement-cursor.js";
 import { encodeBatchCursor } from "../../application/batch-cursor.js";
@@ -56,12 +56,26 @@ export interface RequirementRowWrite {
 const manualOwner=(r:any):RequirementManualOwner|null=>r.manual_owner_feishu_user_id?{feishuUserId:r.manual_owner_feishu_user_id,feishuIdType:r.manual_owner_feishu_id_type,name:r.manual_owner_name??null,assignedBy:r.manual_owner_assigned_by??null,assignedAt:asDate(r.manual_owner_assigned_at)!,pushedFeishuUserId:r.manual_owner_pushed_feishu_user_id??null,assignmentVersion:Number(r.manual_owner_assignment_version??1)}:null;
 const parseCollaborators=(raw:unknown):RequirementCollaborator[]=>Array.isArray(raw)?raw.filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&typeof (item as any).feishuUserId==="string"&&((item as any).feishuIdType==="open_id"||(item as any).feishuIdType==="user_id"||(item as any).feishuIdType==="union_id")).map((item)=>({feishuUserId:String(item.feishuUserId),feishuIdType:item.feishuIdType as RequirementCollaborator["feishuIdType"],name:typeof item.name==="string"&&item.name.trim()?item.name.trim():null})):[];
 const resolution=(r:any)=>({decision:r.decision as "duplicate"|"ignored"|"confirmed_unique",reviewState:r.review_state as "suspected"|"confirmed",canonicalRequirementId:r.canonical_requirement_id??null,canonicalPlatformRequirementId:r.canonical_platform_requirement_id??null,canonicalTbRequirementId:r.canonical_tb_requirement_id??null,reason:r.reason??null,version:Number(r.version),decidedBy:r.decided_by,decidedAt:asDate(r.decided_at)??""});
-const requirement=(r:any):RequirementRecord=>({id:r.id,platformRequirementId:r.platform_requirement_id,sourceType:r.source_type??"teambition",sourceChannel:r.source_channel??null,productModel:r.product_model??null,requirementType:r.requirement_type??null,constraintNotes:r.constraint_notes??null,supplementUrl:r.supplement_url??null,intakeModule:r.intake_module??null,audienceTags:Array.isArray(r.audience_tags)?r.audience_tags.filter((level:unknown): level is AudienceLevel=>typeof level==="string"&&["L1","L2","L3","L4","L5","L6"].includes(level as string)):[],audienceConfirmed:Boolean(r.audience_confirmed),audienceVersion:Number(r.audience_version??0),sourceConfigId:r.source_config_id,teambitionRequirementId:r.teambition_requirement_id,teambitionUniqueId:r.teambition_unique_id,title:r.title,description:r.description,scope:r.scope??null,acceptanceCriteria:r.acceptance_criteria??null,proposerUserId:r.proposer_user_id,proposerName:r.proposer_name,executorUserId:r.executor_user_id,executorName:r.executor_name,sourceStatusId:r.source_status_id,sourceCreatedAt:asDate(r.source_created_at),sourceUpdatedAt:asDate(r.source_updated_at),sourceUrl:r.source_url,attachmentRefs:Array.isArray(r.attachment_refs)?r.attachment_refs:[],sourceCustomFields:Array.isArray(r.source_custom_fields)?r.source_custom_fields:[],sourcePayload:r.source_payload??(typeof r.intake_origin==="string"&&r.intake_origin?{intakeOrigin:r.intake_origin}:{}),sourceHash:r.source_hash,substantiveHash:r.substantive_hash,sourceVersion:Number(r.source_version),latestBatchId:r.latest_batch_id,baseRecordId:r.base_record_id,lastPushedAt:asDate(r.last_pushed_at),pipeline:{pull:r.pull_state,analysis:r.analysis_state,owner:r.owner_state,push:r.push_state},manualOwner:manualOwner(r),collaborators:parseCollaborators(r.collaborators),lastPushedOwner:r.last_pushed_owner_feishu_user_id?{feishuUserId:r.last_pushed_owner_feishu_user_id,feishuIdType:r.last_pushed_owner_feishu_id_type}:null,duplicateOfRequirementId:r.duplicate_of_requirement_id??null,processingState:r.processing_state??"active",deletedAt:asDate(r.deleted_at??null),deletedBy:r.deleted_by??null,sourceMissingSince:asDate(r.source_missing_since??null),priorityOverride:r.priority_override?{priority:r.priority_override,reason:String(r.priority_override_reason??""),actorId:String(r.priority_override_actor_id??""),at:asDate(r.priority_override_at)!}:null,currentScorePriority:r.current_score_priority??null,analysisContext:r.analysis_context_note?{note:String(r.analysis_context_note),updatedAt:asDate(r.analysis_context_updated_at)!,updatedBy:String(r.analysis_context_updated_by??"")}:null,firstSeenAt:asDate(r.first_seen_at)!,lastSeenAt:asDate(r.last_seen_at)!,createdAt:asDate(r.created_at)!,updatedAt:asDate(r.updated_at)!});
+const requirement=(r:any):RequirementRecord=>({id:r.id,platformRequirementId:r.platform_requirement_id,sourceType:r.source_type??"teambition",sourceChannel:r.source_channel??null,productModel:r.product_model??null,requirementType:r.requirement_type??null,constraintNotes:r.constraint_notes??null,supplementUrl:r.supplement_url??null,intakeModule:r.intake_module??null,audienceTags:Array.isArray(r.audience_tags)?r.audience_tags.filter((level:unknown): level is AudienceLevel=>typeof level==="string"&&["L1","L2","L3","L4","L5","L6"].includes(level as string)):[],audienceConfirmed:Boolean(r.audience_confirmed),audienceVersion:Number(r.audience_version??0),sourceConfigId:r.source_config_id,teambitionRequirementId:r.teambition_requirement_id,teambitionUniqueId:r.teambition_unique_id,title:r.title,description:r.description,scope:r.scope??null,acceptanceCriteria:r.acceptance_criteria??null,proposerUserId:r.proposer_user_id,proposerName:r.proposer_name,executorUserId:r.executor_user_id,executorName:r.executor_name,sourceStatusId:r.source_status_id,sourceCreatedAt:asDate(r.source_created_at),sourceUpdatedAt:asDate(r.source_updated_at),sourceUrl:r.source_url,attachmentRefs:Array.isArray(r.attachment_refs)?r.attachment_refs:[],sourceCustomFields:Array.isArray(r.source_custom_fields)?r.source_custom_fields:[],sourcePayload:r.source_payload??(typeof r.intake_origin==="string"&&r.intake_origin?{intakeOrigin:r.intake_origin}:{}),sourceHash:r.source_hash,substantiveHash:r.substantive_hash,sourceVersion:Number(r.source_version),latestBatchId:r.latest_batch_id,baseRecordId:r.base_record_id,lastPushedAt:asDate(r.last_pushed_at),pipeline:{pull:r.pull_state,analysis:r.analysis_state,owner:r.owner_state,push:r.push_state},manualOwner:manualOwner(r),collaborators:parseCollaborators(r.collaborators),lastPushedOwner:r.last_pushed_owner_feishu_user_id?{feishuUserId:r.last_pushed_owner_feishu_user_id,feishuIdType:r.last_pushed_owner_feishu_id_type}:null,duplicateOfRequirementId:r.duplicate_of_requirement_id??null,processingState:r.processing_state??"active",deletedAt:asDate(r.deleted_at??null),deletedBy:r.deleted_by??null,workStatus:isWorkStatus(r.work_status)?r.work_status:"pending_analysis",workStatusUpdatedAt:asDate(r.work_status_updated_at??null),sourceMissingSince:asDate(r.source_missing_since??null),priorityOverride:r.priority_override?{priority:r.priority_override,reason:String(r.priority_override_reason??""),actorId:String(r.priority_override_actor_id??""),at:asDate(r.priority_override_at)!}:null,currentScorePriority:r.current_score_priority??null,analysisContext:r.analysis_context_note?{note:String(r.analysis_context_note),updatedAt:asDate(r.analysis_context_updated_at)!,updatedBy:String(r.analysis_context_updated_by??"")}:null,firstSeenAt:asDate(r.first_seen_at)!,lastSeenAt:asDate(r.last_seen_at)!,createdAt:asDate(r.created_at)!,updatedAt:asDate(r.updated_at)!});
 // 列表/导出精简列投影：跳过大体积 source_payload / source_custom_fields / attachment_refs / scope / acceptance_criteria，
 // 仅投影 intakeOrigin 供来源徽标与筛选使用（详情接口仍通过 get() 读取完整行）。
-const REQUIREMENT_LIST_COLUMNS="r.id,r.platform_requirement_id,r.source_type,r.source_channel,r.product_model,r.requirement_type,r.constraint_notes,r.supplement_url,r.intake_module,r.audience_tags,r.audience_confirmed,r.audience_version,r.source_config_id,r.teambition_requirement_id,r.teambition_unique_id,r.title,r.description,r.proposer_user_id,r.proposer_name,r.executor_user_id,r.executor_name,r.source_status_id,r.source_created_at,r.source_updated_at,r.source_url,r.source_hash,r.substantive_hash,r.source_version,r.latest_batch_id,r.base_record_id,r.last_pushed_at,r.pull_state,r.analysis_state,r.owner_state,r.push_state,r.manual_owner_feishu_user_id,r.manual_owner_feishu_id_type,r.manual_owner_name,r.manual_owner_assigned_by,r.manual_owner_assigned_at,r.manual_owner_pushed_feishu_user_id,r.manual_owner_assignment_version,r.collaborators,r.last_pushed_owner_feishu_user_id,r.last_pushed_owner_feishu_id_type,r.duplicate_of_requirement_id,r.processing_state,r.deleted_at,r.deleted_by,r.source_missing_since,r.priority_override,r.priority_override_reason,r.priority_override_actor_id,r.priority_override_at,r.analysis_context_note,r.analysis_context_updated_at,r.analysis_context_updated_by,r.first_seen_at,r.last_seen_at,r.created_at,r.updated_at,r.source_payload->>'intakeOrigin' AS intake_origin";
+const REQUIREMENT_LIST_COLUMNS="r.id,r.platform_requirement_id,r.source_type,r.source_channel,r.product_model,r.requirement_type,r.constraint_notes,r.supplement_url,r.intake_module,r.audience_tags,r.audience_confirmed,r.audience_version,r.source_config_id,r.teambition_requirement_id,r.teambition_unique_id,r.title,r.description,r.proposer_user_id,r.proposer_name,r.executor_user_id,r.executor_name,r.source_status_id,r.source_created_at,r.source_updated_at,r.source_url,r.source_hash,r.substantive_hash,r.source_version,r.latest_batch_id,r.base_record_id,r.last_pushed_at,r.pull_state,r.analysis_state,r.owner_state,r.push_state,r.manual_owner_feishu_user_id,r.manual_owner_feishu_id_type,r.manual_owner_name,r.manual_owner_assigned_by,r.manual_owner_assigned_at,r.manual_owner_pushed_feishu_user_id,r.manual_owner_assignment_version,r.collaborators,r.last_pushed_owner_feishu_user_id,r.last_pushed_owner_feishu_id_type,r.duplicate_of_requirement_id,r.processing_state,r.deleted_at,r.deleted_by,r.work_status,r.work_status_updated_at,r.source_missing_since,r.priority_override,r.priority_override_reason,r.priority_override_actor_id,r.priority_override_at,r.analysis_context_note,r.analysis_context_updated_at,r.analysis_context_updated_by,r.first_seen_at,r.last_seen_at,r.created_at,r.updated_at,r.source_payload->>'intakeOrigin' AS intake_origin";
 
 const asDate=(v:Date|string|null):string|null=>v===null?null:new Date(v).toISOString();
+/** PRD-40：生成最近 N 个 Asia/Shanghai 自然月键（YYYY-MM 升序），保证无数据月份补 0。 */
+function recentShanghaiMonths(now:Date,months:number):string[]{
+  const fmt=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit"});
+  const parts=fmt.formatToParts(now);
+  let year=Number(parts.find((p)=>p.type==="year")?.value??now.getUTCFullYear());
+  let month=Number(parts.find((p)=>p.type==="month")?.value??now.getUTCMonth()+1);
+  const out:string[]=[];
+  for(let i=0;i<months;i+=1){
+    out.unshift(`${year}-${String(month).padStart(2,"0")}`);
+    month-=1;
+    if(month<1){month=12;year-=1;}
+  }
+  return out;
+}
 /** 转义 ILIKE 通配符：用户输入的 % / _ / \ 按字面匹配（LIKE 默认转义符是反斜杠）。 */
 function escapeIlikePattern(value:string):string{return value.replace(/[\\%_]/g,(ch)=>`\\${ch}`);}
 function kanoRun(r:any):import("../../domain/persistence.js").KanoRunRecord{return{id:String(r.id),requirementId:String(r.requirement_id),runVersion:Number(r.run_version),status:r.status,sourceVersion:Number(r.source_version),audienceSnapshot:{tags:Array.isArray(r.audience_snapshot?.tags)?r.audience_snapshot.tags:[],confirmed:Boolean(r.audience_snapshot?.confirmed)},evidenceVersion:Number(r.evidence_version),promptVersion:r.prompt_version,model:r.model??null,result:r.result??null,safeErrorCode:r.safe_error_code??null,safeErrorSummary:r.safe_error_summary??null,createdBy:r.created_by??"",createdAt:(r.created_at instanceof Date?r.created_at.toISOString():String(r.created_at)),completedAt:r.completed_at?(r.completed_at instanceof Date?r.completed_at.toISOString():String(r.completed_at)):null};}
@@ -505,18 +519,123 @@ async getPipelineCounts(pool?:SourcePool){
     },
   };
 }
-async search(q:{q?:string;executorName?:string;pullState?:PullState;analysisState?:AnalysisState;ownerState?:OwnerState;pushState?:PushState;processingState?:string;priority?:PriorityLevel;source?:"teambition"|"web_manual"|"base_form"|"chat_paste";ownerFeishuUserId?:string;deleted?:boolean;deletedBy?:string;pool?:SourcePool|"all";sort?:"created_desc"|"priority_asc";batchId?:string;since?:string;until?:string;limit:number;cursor?:RequirementSearchCursor;deletedCursor?:{deletedAt:string;id:string}}){
+async getDashboardStats(pool:SourcePool,months:number,now:Date):Promise<RequirementDashboardStats>{
+  const monthKeys=recentShanghaiMonths(now,months);
+  const currentMonth=monthKeys[monthKeys.length-1]!;
+  const scopedCte=`WITH scoped AS (
+    SELECT r.* FROM requirements r LEFT JOIN source_configs sc ON sc.id=r.source_config_id
+    WHERE (r.teambition_requirement_id IS NULL OR r.teambition_requirement_id NOT LIKE $1)
+      AND r.deleted_at IS NULL AND r.processing_state='active'
+      AND (($2::text='product' AND (r.source_config_id IS NULL OR sc.pool='product')) OR ($2::text='group' AND sc.pool='group'))
+  )`;
+  const [statusRes,monthlyRes,ownerRes]=await Promise.all([
+    this.pool.query(`${scopedCte} SELECT
+      COUNT(*) FILTER (WHERE work_status='pending_analysis')::int AS pending_analysis,
+      COUNT(*) FILTER (WHERE work_status='analyzing')::int AS analyzing,
+      COUNT(*) FILTER (WHERE work_status='deferred')::int AS deferred,
+      COUNT(*) FILTER (WHERE work_status='analysis_done')::int AS analysis_done,
+      COUNT(*) FILTER (WHERE work_status='in_development')::int AS in_development,
+      COUNT(*) FILTER (WHERE work_status='dev_done')::int AS dev_done,
+      COUNT(*) FILTER (WHERE work_status='launched')::int AS launched
+    FROM scoped`,["rqsys-fixture-%",pool]),
+    this.pool.query(`${scopedCte} SELECT
+      to_char(COALESCE(source_created_at, created_at) AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') AS month_key,
+      COUNT(*)::int AS cnt
+    FROM scoped
+    GROUP BY month_key`,["rqsys-fixture-%",pool]),
+    this.pool.query(`${scopedCte}, resolved AS (
+      SELECT r.work_status,
+        COALESCE(
+          NULLIF(btrim(r.manual_owner_name), ''),
+          (SELECT pm.teambition_display_name FROM person_mappings pm
+           WHERE pm.source_config_id=r.source_config_id AND pm.active
+             AND r.executor_user_id IS NOT NULL AND pm.teambition_user_id=r.executor_user_id
+             AND NULLIF(btrim(pm.teambition_display_name), '') IS NOT NULL
+           ORDER BY pm.updated_at DESC LIMIT 1),
+          NULLIF(btrim(r.executor_name), '')
+        ) AS effective_owner_name
+      FROM scoped r
+    )
+    SELECT
+      effective_owner_name,
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE work_status='pending_analysis')::int AS pending_analysis,
+      COUNT(*) FILTER (WHERE work_status='analyzing')::int AS analyzing,
+      COUNT(*) FILTER (WHERE work_status='deferred')::int AS deferred,
+      COUNT(*) FILTER (WHERE work_status='analysis_done')::int AS analysis_done,
+      COUNT(*) FILTER (WHERE work_status='in_development')::int AS in_development,
+      COUNT(*) FILTER (WHERE work_status='dev_done')::int AS dev_done,
+      COUNT(*) FILTER (WHERE work_status='launched')::int AS launched
+    FROM resolved
+    GROUP BY effective_owner_name`,["rqsys-fixture-%",pool]),
+  ]);
+  const s=statusRes.rows[0]??{};
+  const pendingAnalysis=Number(s.pending_analysis??0);
+  const analyzing=Number(s.analyzing??0);
+  const deferred=Number(s.deferred??0);
+  const analysisDone=Number(s.analysis_done??0);
+  const inDevelopment=Number(s.in_development??0);
+  const devDone=Number(s.dev_done??0);
+  const launched=Number(s.launched??0);
+  const monthMap=new Map<string,number>();
+  for(const row of monthlyRes.rows){
+    if(typeof row.month_key==="string")monthMap.set(row.month_key,Number(row.cnt??0));
+  }
+  const monthlyNew=monthKeys.map((month)=>({month,count:monthMap.get(month)??0}));
+  const currentMonthNew=monthMap.get(currentMonth)??0;
+  const assignedRows:RequirementDashboardStats["ownerFlow"]=[];
+  let unassignedRow:RequirementDashboardStats["ownerFlow"][number]|null=null;
+  for(const row of ownerRes.rows){
+    const rawName=typeof row.effective_owner_name==="string"&&row.effective_owner_name.trim()?row.effective_owner_name.trim():null;
+    const total=Number(row.total??0);
+    const rowDeferred=Number(row.deferred??0);
+    const rowLaunched=Number(row.launched??0);
+    const denom=Math.max(0,total-rowDeferred);
+    const entry={
+      ownerKey:rawName??"__unassigned__",
+      ownerName:rawName??"未分配负责人",
+      unassigned:rawName===null,
+      total,
+      pendingAnalysis:Number(row.pending_analysis??0),
+      analyzing:Number(row.analyzing??0),
+      deferred:rowDeferred,
+      analysisDone:Number(row.analysis_done??0),
+      inDevelopment:Number(row.in_development??0),
+      devDone:Number(row.dev_done??0),
+      launched:rowLaunched,
+      completionRate:denom>0?Math.round((rowLaunched/denom)*1000)/10:0,
+    };
+    if(entry.unassigned)unassignedRow=entry;
+    else assignedRows.push(entry);
+  }
+  assignedRows.sort((a,b)=>b.total-a.total||a.ownerName.localeCompare(b.ownerName,"zh-CN"));
+  if(unassignedRow)assignedRows.push(unassignedRow);
+  return{
+    pool,
+    workStatusCounts:{
+      pendingAnalysis,analyzing,deferred,analysisDone,inDevelopment,devDone,launched,
+      analyzingGroup:pendingAnalysis+analyzing,
+      executingGroup:analysisDone+inDevelopment+devDone,
+      implementedGroup:launched,
+      currentMonthNew,
+    },
+    monthlyNew,
+    ownerFlow:assignedRows,
+  };
+}
+async search(q:{q?:string;executorName?:string;pullState?:PullState;analysisState?:AnalysisState;ownerState?:OwnerState;pushState?:PushState;processingState?:string;workStatuses?:WorkStatus[];priority?:PriorityLevel;source?:"teambition"|"web_manual"|"base_form"|"chat_paste";ownerFeishuUserId?:string;deleted?:boolean;deletedBy?:string;pool?:SourcePool|"all";sort?:"created_desc"|"priority_asc";batchId?:string;since?:string;until?:string;limit:number;cursor?:RequirementSearchCursor;deletedCursor?:{deletedAt:string;id:string}}){
 // 0034：回收站固定按 deleted_at DESC,id DESC 分页（跨池聚合时 created_at 排序会乱），其它列表保持原排序。
 const recycle=q.deleted===true,prioritySort=!recycle&&q.sort==='priority_asc',limit=prioritySort?Math.min(q.limit,100):q.limit,cursor=prioritySort||recycle?undefined:q.cursor;const values:unknown[]=[q.q===undefined?null:escapeIlikePattern(q.q),q.executorName??null,q.pullState??null,q.analysisState??null,q.ownerState??null,q.pushState??null,q.batchId??null,q.since??null,q.until??null,cursor?.createdAt??null,cursor?.id??null,limit+1,q.processingState??null,q.priority??null,...(recycle?[]:[prioritySort?"priority_asc":null])];let sourceFilter="";
 if(q.source!==undefined){values.push(q.source);const n=values.length;sourceFilter=` AND (($${n}::text='teambition' AND r.source_type='teambition') OR ($${n}::text='web_manual' AND r.source_type='web_manual' AND COALESCE(r.source_payload->>'intakeOrigin','')<>'chat_paste') OR ($${n}::text='base_form' AND r.source_type='base_form') OR ($${n}::text='chat_paste' AND r.source_type='web_manual' AND r.source_payload->>'intakeOrigin'='chat_paste'))`;}// pool="all" 时整段不追加参数：SQL 里没有占位符的绑定参数会让 PostgreSQL 报 could not determine data type。
 let poolFilter="";if(q.pool!=="all"){values.push(q.pool??"product");const poolParam=values.length;poolFilter=` AND (($${poolParam}::text='product' AND (r.source_config_id IS NULL OR sc.pool='product')) OR ($${poolParam}::text='group' AND sc.pool='group'))`;}
+let workStatusFilter="";if(q.workStatuses&&q.workStatuses.length>0){values.push(q.workStatuses);const wsParam=values.length;workStatusFilter=` AND r.work_status = ANY($${wsParam}::text[])`;}
 // 0034：我的需求（人工负责人优先；否则 TB 执行人映射，无 TB 映射时回落规范化姓名）/ 回收站（只看本人删除，deleted_by=妙搭 userId）。
 let ownerFilter="";if(q.ownerFeishuUserId!==undefined){values.push(q.ownerFeishuUserId);const ownerParam=values.length;ownerFilter=` AND (${ownerMatchSql(`$${ownerParam}`)})`;}
 values.push(q.deleted===true);const deletedParam=values.length;const deletedFilter=` AND (($${deletedParam}::boolean AND r.deleted_at IS NOT NULL) OR (NOT $${deletedParam}::boolean AND r.deleted_at IS NULL))`;
 values.push(q.deletedBy??null);const deletedByParam=values.length;const deletedByFilter=` AND ($${deletedByParam}::text IS NULL OR r.deleted_by=$${deletedByParam}::text)`;
 // 回收站游标：与 ORDER BY (date_trunc('milliseconds', deleted_at AT TIME ZONE 'UTC') DESC,id DESC) 同一组键，避免微秒截断导致跨页重复/漏行。
 values.push(q.deletedCursor?.deletedAt??null);const deletedCursorAt=values.length;values.push(q.deletedCursor?.id??null);const deletedCursorId=values.length;const deletedCursorFilter=` AND ($${deletedCursorAt}::timestamptz IS NULL OR (date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$${deletedCursorAt}::timestamptz AT TIME ZONE 'UTC'),$${deletedCursorId}::uuid))`;
-const{rows}=await this.pool.query(`SELECT ${REQUIREMENT_LIST_COLUMNS}, sv.priority AS current_score_priority FROM requirements r LEFT JOIN requirement_score_versions sv ON sv.id=r.current_score_version_id LEFT JOIN source_configs sc ON sc.id=r.source_config_id WHERE ($1::text IS NULL OR r.title ILIKE '%'||$1||'%') AND ($2::text IS NULL OR lower(btrim(r.executor_name))=lower(btrim($2))) AND ($3::text IS NULL OR r.pull_state=$3) AND ($4::text IS NULL OR r.analysis_state=$4) AND ($5::text IS NULL OR r.owner_state=$5) AND ($6::text IS NULL OR r.push_state=$6) AND ($7::uuid IS NULL OR r.latest_batch_id=$7) AND ($8::timestamptz IS NULL OR r.last_seen_at >= $8) AND ($9::timestamptz IS NULL OR r.last_seen_at <= $9) AND ($10::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$10::timestamptz AT TIME ZONE 'UTC'),$11::uuid)) AND ($13::text IS NULL OR ($13::text='active' AND r.processing_state='active') OR ($13::text='suppressed' AND r.processing_state<>'active') OR r.processing_state=$13::text) AND ($14::text IS NULL OR COALESCE(r.priority_override, sv.priority)=$14::text)`+sourceFilter+poolFilter+ownerFilter+deletedFilter+deletedByFilter+deletedCursorFilter+(recycle?" ORDER BY date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12":" ORDER BY CASE WHEN $15::text='priority_asc' THEN CASE COALESCE(r.priority_override, sv.priority) WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ELSE 0 END, date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12"),values);const more=rows.length>limit,page=rows.slice(0,limit);const last=page.at(-1);return{items:page.map(requirement),nextCursor:!more||!last||prioritySort?null:(recycle?encodeDeletedRequirementCursor({deletedAt:asDate(last.deleted_at)!,id:String(last.id)}):encodeRequirementCursor({createdAt:asDate(last.created_at)!,id:String(last.id)}))};}
+const{rows}=await this.pool.query(`SELECT ${REQUIREMENT_LIST_COLUMNS}, sv.priority AS current_score_priority FROM requirements r LEFT JOIN requirement_score_versions sv ON sv.id=r.current_score_version_id LEFT JOIN source_configs sc ON sc.id=r.source_config_id WHERE ($1::text IS NULL OR r.title ILIKE '%'||$1||'%') AND ($2::text IS NULL OR lower(btrim(COALESCE(NULLIF(btrim(r.manual_owner_name),''), r.executor_name)))=lower(btrim($2)) OR lower(btrim(r.executor_name))=lower(btrim($2))) AND ($3::text IS NULL OR r.pull_state=$3) AND ($4::text IS NULL OR r.analysis_state=$4) AND ($5::text IS NULL OR r.owner_state=$5) AND ($6::text IS NULL OR r.push_state=$6) AND ($7::uuid IS NULL OR r.latest_batch_id=$7) AND ($8::timestamptz IS NULL OR r.last_seen_at >= $8) AND ($9::timestamptz IS NULL OR r.last_seen_at <= $9) AND ($10::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$10::timestamptz AT TIME ZONE 'UTC'),$11::uuid)) AND ($13::text IS NULL OR ($13::text='active' AND r.processing_state='active') OR ($13::text='suppressed' AND r.processing_state<>'active') OR r.processing_state=$13::text) AND ($14::text IS NULL OR COALESCE(r.priority_override, sv.priority)=$14::text)`+sourceFilter+poolFilter+workStatusFilter+ownerFilter+deletedFilter+deletedByFilter+deletedCursorFilter+(recycle?" ORDER BY date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12":" ORDER BY CASE WHEN $15::text='priority_asc' THEN CASE COALESCE(r.priority_override, sv.priority) WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ELSE 0 END, date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12"),values);const more=rows.length>limit,page=rows.slice(0,limit);const last=page.at(-1);return{items:page.map(requirement),nextCursor:!more||!last||prioritySort?null:(recycle?encodeDeletedRequirementCursor({deletedAt:asDate(last.deleted_at)!,id:String(last.id)}):encodeRequirementCursor({createdAt:asDate(last.created_at)!,id:String(last.id)}))};}
 // 0034：我的需求计数（含已压制、不含已删除），按池拆分；owner=人工负责人或 TB 执行人映射（含姓名回落）。
 async mineCounts(ownerFeishuUserId:string){
   // 口径：人工负责人优先；否则按 TB 执行人 user_id 或规范化姓名要求唯一活跃映射；已压制计入、已删除不计。
@@ -525,14 +644,13 @@ async mineCounts(ownerFeishuUserId:string){
   const product=Number(rows[0]?.product??0),group=Number(rows[0]?.group_pool??0);
   return{product,group,total:product+group,suppressed:Number(rows[0]?.suppressed??0)};
 }
-// 0034/M7：删除与审计必须在同一事务；审计写失败整体回滚，不留半套状态。
-// M8：重放（同一个人重复删除/还原本来就没删）不产生新审计。
-async markDeleted(p:{requirementId:string;ownerFeishuUserId:string;deletedBy:string;at:string;audit?:{actorId:string;occurredAt:string}}){
-  const owner=ownerMatchSql("$3");
+// 0034 / PRD-40：逻辑删除（PRD-40 起所有登录用户均可删除；deleted_by 存操作人妙搭 userId）；删除与审计同一事务。
+// M8：重放（同一个人重复删除）不产生新审计。
+async markDeleted(p:{requirementId:string;ownerFeishuUserId?:string;deletedBy:string;at:string;audit?:{actorId:string;occurredAt:string}}){
   const c=await this.pool.connect();
   try{
     await c.query("BEGIN");
-    const{rows}=await c.query(`UPDATE requirements r SET deleted_at=$2,deleted_by=$4,updated_at=now() WHERE r.id=$1 AND r.deleted_at IS NULL AND (${owner}) RETURNING r.*`,[p.requirementId,p.at,p.ownerFeishuUserId,p.deletedBy]);
+    const{rows}=await c.query(`UPDATE requirements r SET deleted_at=$2,deleted_by=$3,updated_at=now() WHERE r.id=$1 AND r.deleted_at IS NULL RETURNING r.*`,[p.requirementId,p.at,p.deletedBy]);
     if(rows[0]){
       const rec=requirement(rows[0]);
       if(p.audit)await appendAuditInTransaction(c,{id:randomUUID(),...p.audit,eventType:"requirement.deleted",entityType:"requirement",result:"succeeded",safeDetails:{sourceVersion:rec.sourceVersion,pool:await sourcePoolInTransaction(c,rec.sourceConfigId),processingState:rec.processingState??"active",hasBaseRecord:rec.baseRecordId!==null}},p.requirementId);
@@ -546,6 +664,24 @@ async markDeleted(p:{requirementId:string;ownerFeishuUserId:string;deletedBy:str
       return String(existing[0].deleted_by)===p.deletedBy?{outcome:"replayed" as const,requirement:requirement(existing[0])}:{outcome:"forbidden" as const};
     }
     return{outcome:"forbidden" as const};
+  }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
+}
+// PRD-40 (0038)：更新平台内 7 态业务处理状态；已删除返回 deleted；不改 pipeline/processing_state，不触碰 Base/通知。
+async updateWorkStatus(p:{requirementId:string;workStatus:WorkStatus;at:string;audit?:{actorId:string;occurredAt:string}}){
+  const c=await this.pool.connect();
+  try{
+    await c.query("BEGIN");
+    const{rows:existing}=await c.query("SELECT * FROM requirements WHERE id=$1 FOR UPDATE",[p.requirementId]);
+    if(!existing[0]){await c.query("COMMIT");return{outcome:"not_found" as const};}
+    if(existing[0].deleted_at!==null&&existing[0].deleted_at!==undefined){await c.query("COMMIT");return{outcome:"deleted" as const};}
+    const previousStatus:WorkStatus=isWorkStatus(existing[0].work_status)?existing[0].work_status:"pending_analysis";
+    const{rows:updated}=await c.query("UPDATE requirements SET work_status=$2,work_status_updated_at=$3,updated_at=now() WHERE id=$1 RETURNING *",[p.requirementId,p.workStatus,p.at]);
+    const rec=requirement(updated[0]);
+    if(p.audit&&previousStatus!==p.workStatus){
+      await appendAuditInTransaction(c,{id:randomUUID(),...p.audit,eventType:"requirement.work_status_changed",entityType:"requirement",result:"succeeded",safeDetails:{from:previousStatus,to:p.workStatus,pool:await sourcePoolInTransaction(c,rec.sourceConfigId)}},p.requirementId);
+    }
+    await c.query("COMMIT");
+    return{outcome:"updated" as const,requirement:rec,previousStatus};
   }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
 }
 // 0034：还原（只有删除人能还原）；事务与审计口径同 markDeleted。

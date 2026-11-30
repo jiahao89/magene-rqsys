@@ -16,14 +16,15 @@ afterEach(() => {
 });
 
 describe("RQ-Sys local workbench", () => {
-  it("shows the AI status block from the overview metrics payload", async () => {
+  it("shows the AI status block on the Ops page (migrated from Overview in PRD-40)", async () => {
+    window.history.replaceState(null, "", "/#ops");
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path.startsWith("/api/requirements")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({
+      if (path.startsWith("/api/ops/jobs")) return Response.json({ items: { failed: [], stuck: [] } });
+      if (path.startsWith("/api/ops/metrics")) return Response.json({ windowDays: 7, syncBatches: { total: 0, succeeded: 0, partialFailure: 0, failed: 0, successRate: null }, pushAttempts: { total: 0, pushed: 0, failed: 0, successRate: null }, aiAnalysis: { total: 0, analyzed: 0, failed: 0, successRate: null }, duplicate: { suppressed: 0, suspected: 0 }, baseForm: null });
+      if (path === "/api/ops/gates") return Response.json({ ready: true, gates: [] });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({
         counts: { total: 12, pullSynced: 12, analysisAnalyzed: 8, ownerResolved: 9, pushPushed: 6, failed: 2 },
         ai: { status: "ok", statsAvailable: true, pausedUntil: null, pauseReason: null, analysis: { total: 44, today: 3 }, chatIntake: { total: 9, today: 1 }, lastCall: { at: "2026-11-18T07:30:00.000Z", kind: "chat_intake", result: "failed" } },
       });
@@ -32,92 +33,81 @@ describe("RQ-Sys local workbench", () => {
 
     render(<App />);
     expect(await screen.findByRole("heading", { name: "AI 状态" })).toBeInTheDocument();
-    expect(screen.getByText("正常")).toBeInTheDocument();
+    expect(await screen.findByText("正常")).toBeInTheDocument();
     expect(screen.getByText("44")).toBeInTheDocument();
     expect(screen.getByText("聊天抽取 · 失败")).toBeInTheDocument();
-    // 同一次响应的其他指标照常渲染。
-    expect(screen.getByText("8 / 12")).toBeInTheDocument();
   });
 
-  it("degrades only the AI card when the stats aggregation is unavailable", async () => {
+  it("renders PRD-40 dashboard sections, removes pipeline/recent/ops cards, and supports pool/months switching", async () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({
-        counts: { total: 311, pullSynced: 311, analysisAnalyzed: 8, ownerResolved: 9, pushPushed: 6, failed: 2 },
-        ai: { status: "unavailable", statsAvailable: false, pausedUntil: null, pauseReason: null, analysis: { total: 0, today: 0 }, chatIntake: { total: 0, today: 0 }, lastCall: { at: null, kind: null, result: null } },
+      if (path.startsWith("/api/overview/metrics")) return Response.json({
+        counts: {
+          total: 20, pullSynced: 20, analysisAnalyzed: 18, ownerResolved: 16, pushPushed: 15, pushFailed: 0, pushPending: 5, failed: 0, suppressed: 2,
+          pool: path.includes("pool=group") ? "group" : "product",
+          workStatusCounts: { pendingAnalysis: 5, analyzing: 3, deferred: 1, analysisDone: 2, inDevelopment: 4, devDone: 1, launched: 4, analyzingGroup: 8, executingGroup: 7, implementedGroup: 4, currentMonthNew: 6 },
+          monthlyNew: [{ month: "2026-10", count: 14 }, { month: "2026-11", count: 6 }],
+          ownerFlow: [
+            { ownerKey: "张三", ownerName: "张三", unassigned: false, total: 12, pendingAnalysis: 2, analyzing: 2, deferred: 0, analysisDone: 1, inDevelopment: 3, devDone: 1, launched: 3, completionRate: 25 },
+            { ownerKey: "__unassigned__", ownerName: "未分配负责人", unassigned: true, total: 8, pendingAnalysis: 3, analyzing: 1, deferred: 1, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 1, completionRate: 14.3 },
+          ],
+        },
       });
+      if (path === "/api/requirements/mine/counts") return Response.json({ identityResolved: true, total: 3, product: 2, group: 1, suppressed: 0 });
       return Response.json({ items: [], nextCursor: null });
     });
 
     render(<App />);
-    // 接口仍是 200 + counts：其他指标照常，只有 AI 卡片降级。
-    expect(await screen.findByText("311 / 311")).toBeInTheDocument();
-    expect(screen.getByText("状态不可用（统计暂不可用）")).toBeInTheDocument();
-  });
+    expect(await screen.findByRole("heading", { name: "需求看板" })).toBeInTheDocument();
+    expect(screen.getByText("本月新增需求")).toBeInTheDocument();
+    expect(screen.getByText("分析中需求")).toBeInTheDocument();
+    expect(screen.getByText("执行中需求")).toBeInTheDocument();
+    expect(screen.getByText("已实现需求")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "月度新增需求" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "需求流转情况" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "张三" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "未分配负责人" })).toBeInTheDocument();
+    // PRD-40：首页已移除「处理阶段」「最近处理的需求」「AI 状态」「当前同步来源」「最近同步」
+    expect(screen.queryByRole("heading", { name: "处理阶段" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "最近处理的需求" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "AI 状态" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "当前同步来源" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "最近同步" })).not.toBeInTheDocument();
 
-  it("degrades only the AI card when the payload has no ai block", async () => {
-    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
-      const path = typeof input === "string" ? input : new Request(input).url;
-      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 311, pullSynced: 311, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0 } });
-      return Response.json({ items: [], nextCursor: null });
-    });
-
-    render(<App />);
-    expect(await screen.findByText("311 / 311")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "AI 状态" })).toBeInTheDocument();
-    expect(screen.getAllByText("状态不可用").length).toBeGreaterThan(0);
+    // 切换集团需求池与近 12 月窗口
+    fireEvent.click(screen.getByText("集团需求池", { selector: ".arco-radio-button-inner" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=6"), expect.anything()));
+    fireEvent.click(screen.getByText("近 12 月"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=12"), expect.anything()));
   });
 
   it("keeps the overview rendered when the metrics request fails", async () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/overview/metrics") return Response.json({ error: { code: "UNAVAILABLE", message: "temporarily unavailable" } }, { status: 503 });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({ error: { code: "UNAVAILABLE", message: "temporarily unavailable" } }, { status: 503 });
       return Response.json({ items: [], nextCursor: null });
     });
 
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "工作流总览" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "AI 状态" })).toBeInTheDocument();
-    expect(screen.getAllByText("状态不可用").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("heading", { name: "需求看板" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "需求流转情况" })).toBeInTheDocument();
   });
 
-  it("uses full-dataset metrics instead of the current requirement page size", async () => {
-    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
-      const path = typeof input === "string" ? input : new Request(input).url;
-      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path.startsWith("/api/requirements")) return Response.json({ items: [{ id: "req-1", sourceRequirementId: "tb-1", title: "One visible row", sourceVersion: 1, pipeline: { pull: "synced", analysis: "pending", owner: "pending_mapping", push: "pending" } }] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 311, pullSynced: 311, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0 } });
-      return Response.json({ items: [] });
-    });
-
-    render(<App />);
-
-    expect(await screen.findByText("311 / 311")).toBeInTheDocument();
-    expect(screen.getByText("状态来自全量需求聚合 API")).toBeInTheDocument();
-  });
-
-  it("shows priority grade counts and scoring ranges on the overview", async () => {
+  it("shows priority grade counts and scoring ranges at the bottom of the overview", async () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
       if (path === "/api/sources") return Response.json({ items: [] });
       if (path.startsWith("/api/batches")) return Response.json({ items: [] });
       if (path.startsWith("/api/requirements")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 315, pullSynced: 315, analysisAnalyzed: 315, ownerResolved: 315, pushPushed: 312, pushFailed: 0, pushPending: 3, failed: 0, priority: { P0: 2, P1: 3, P2: 4, P3: 5, scored: 6, legacy: 8, unscored: 301 }, priorityRule: { version: 2, thresholds: { p0: 45, p1: 25, p2: 10 }, formulaText: "U=pain×frequency; ..." } } });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({ counts: { total: 315, pullSynced: 315, analysisAnalyzed: 315, ownerResolved: 315, pushPushed: 312, pushFailed: 0, pushPending: 3, failed: 0, suppressed: 0, priority: { P0: 2, P1: 3, P2: 4, P3: 5, scored: 6, legacy: 8, unscored: 301 }, priorityRule: { version: 2, thresholds: { p0: 45, p1: 25, p2: 10 }, formulaText: "U=pain×frequency; ..." } } });
       return Response.json({ items: [] });
     });
     render(<App />);
 
-    expect(await screen.findByText("优先级分级")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "优先级分级与评分规则" })).toBeInTheDocument();
     const group = screen.getByRole("group", { name: "优先级分级统计" });
     expect(within(group).getByText("P0")).toBeInTheDocument();
     expect(within(group).getAllByText("2").length).toBeGreaterThanOrEqual(1);
@@ -137,7 +127,7 @@ describe("RQ-Sys local workbench", () => {
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
       if (path === "/api/sources") return Response.json({ items: [] });
       if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 315, pullSynced: 315, analysisAnalyzed: 315, ownerResolved: 315, pushPushed: 312, pushFailed: 0, pushPending: 3, failed: 0, priority: { P0: 2, P1: 3, P2: 4, P3: 5, scored: 6, legacy: 8, unscored: 301 }, priorityRule: { version: 2, thresholds: { p0: 45, p1: 25, p2: 10 }, formulaText: "U=pain×frequency; ..." } } });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({ counts: { total: 315, pullSynced: 315, analysisAnalyzed: 315, ownerResolved: 315, pushPushed: 312, pushFailed: 0, pushPending: 3, failed: 0, suppressed: 0, priority: { P0: 2, P1: 3, P2: 4, P3: 5, scored: 6, legacy: 8, unscored: 301 }, priorityRule: { version: 2, thresholds: { p0: 45, p1: 25, p2: 10 }, formulaText: "U=pain×frequency; ..." } } });
       return Response.json({ items: [], nextCursor: null });
     });
     render(<App />);
@@ -194,7 +184,8 @@ describe("RQ-Sys local workbench", () => {
     expect(window.location.hash).toBe("#sop");
   });
 
-  it("loads source configuration from the API and can request a manual sync", async () => {
+  it("loads source configuration and can request a manual sync from SyncRecords", async () => {
+    window.history.replaceState(null, "", "/#sync-records");
     fetchMock.mockImplementation(async (input) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
@@ -202,28 +193,27 @@ describe("RQ-Sys local workbench", () => {
         id: "source-1", projectId: "project-1", projectName: "产品需求", requirementTypeId: "req-type",
         enabled: true, schedule: { enabled: false, weekday: null, time: null, timezone: null },
       }] });
-      if (path === "/api/requirements/mine/counts") return Response.json({ identityResolved: true, total: 0, product: 0, group: 0, suppressed: 0 });
       return Response.json({ items: [] });
     });
 
     render(<App />);
-    expect(await screen.findByText("产品需求")).toBeInTheDocument();
-    expect(screen.getByText("还没有同步批次")).toBeInTheDocument();
+    const syncBtn = await screen.findByRole("button", { name: "立即同步" });
+    await waitFor(() => expect(syncBtn).not.toBeDisabled());
 
     fetchMock.mockResolvedValueOnce(Response.json({ batchId: "batch-42", status: "running" }, { status: 202 }));
-    fireEvent.click(screen.getByRole("button", { name: "立即同步" }));
+    fireEvent.click(syncBtn);
 
     expect(await screen.findByText("批次 batch-42 已提交")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/sync/run", expect.objectContaining({ method: "POST" })));
   });
 
-  it("renders an honest empty state when the API has no sources or batches", async () => {
+  it("renders an honest empty state on the dashboard when metrics have no monthly or owner data", async () => {
     fetchMock.mockImplementation(async () => Response.json({ items: [] }));
 
     render(<App />);
 
-    expect(await screen.findByText("尚未配置数据源")).toBeInTheDocument();
-    expect(screen.getByText("还没有同步批次")).toBeInTheDocument();
+    expect(await screen.findByText("暂无月度统计数据")).toBeInTheDocument();
+    expect(screen.getByText("暂无需求流转数据")).toBeInTheDocument();
   });
 
   it("surfaces the server rejection on source save without inventing a local role model", async () => {
@@ -244,43 +234,6 @@ describe("RQ-Sys local workbench", () => {
 
     // 目标环境曾出现服务端拒绝；工作台必须原样暴露，且不声称存在本地角色矩阵。
     expect(await screen.findByText(/服务端拒绝了此操作（FORBIDDEN）/)).toBeInTheDocument();
-  });
-
-  it("shows the configured plan and its next planned time from the source schedule", async () => {
-    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
-      const path = typeof input === "string" ? input : new Request(input).url;
-      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [{
-        id: "source-1", projectName: "产品需求", enabled: true,
-        schedule: { enabled: true, weekday: 1, time: "09:00", timezone: "Asia/Shanghai" },
-      }] });
-      return Response.json({ items: [] });
-    });
-
-    render(<App />);
-
-    expect(await screen.findByText("计划已配置")).toBeInTheDocument();
-    expect(screen.getByText("下次计划同步")).toBeInTheDocument();
-    expect(screen.getByText(/\d{4}年\d{1,2}月\d{1,2}日/)).toBeInTheDocument();
-    // 只描述计划，不宣称目标环境已经或能够执行。
-    expect(screen.getByText(/不代表目标环境已执行/)).toBeInTheDocument();
-  });
-
-  it("reports why a saved schedule cannot produce a next run instead of guessing one", async () => {
-    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
-      const path = typeof input === "string" ? input : new Request(input).url;
-      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [{
-        id: "source-1", projectName: "产品需求", enabled: true,
-        schedule: { enabled: true, weekday: 1, time: "09:00", timezone: "Not/AZone" },
-      }] });
-      return Response.json({ items: [] });
-    });
-
-    render(<App />);
-
-    expect(await screen.findByText(/无法识别的时区：Not\/AZone/)).toBeInTheDocument();
-    expect(screen.queryByText("下次计划同步")).not.toBeInTheDocument();
   });
 
   it("opens the function module directory and shows its current owners", async () => {
@@ -354,7 +307,7 @@ describe("RQ-Sys local workbench", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "工作流总览" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "需求看板" })).toBeInTheDocument();
   });
 
   it("stores the selected workbench page in the URL", async () => {
@@ -436,10 +389,11 @@ describe("RQ-Sys local workbench", () => {
     expect(window.location.hash).toBe("#sync-records");
   });
 
-  it("keeps the advanced sync item disabled and inert while the API is unavailable", async () => {
+  it("keeps the advanced sync item disabled and inert while the API is unavailable on SyncRecords", async () => {
+    window.history.replaceState(null, "", "/#sync-records");
     fetchMock.mockImplementation(async () => new Response("{}", { status: 500 }));
     render(<App />);
-    const advanced = screen.getByRole("button", { name: "高级操作" });
+    const advanced = await screen.findByRole("button", { name: "高级操作" });
     fireEvent.click(advanced);
     const item = await screen.findByRole("menuitem", { name: "仅同步源数据" });
     expect(item.className).toMatch(/disabled/);
@@ -447,7 +401,8 @@ describe("RQ-Sys local workbench", () => {
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/api/sync"), expect.anything());
   });
 
-  it("keeps one help entry and hides low-frequency actions behind advanced disclosures", async () => {
+  it("keeps one help entry and hides low-frequency actions behind advanced disclosures on SyncRecords", async () => {
+    window.history.replaceState(null, "", "/#sync-records");
     fetchMock.mockImplementation(async () => Response.json({ items: [] }));
     render(<App />);
 
@@ -455,7 +410,7 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.queryByRole("link", { name: "使用指南" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "帮助" })).toHaveAttribute("title", "使用指南");
     // 仅同步源数据属于低频高级操作，收在「高级操作」下拉里，默认不可见。
-    const advanced = screen.getByRole("button", { name: "高级操作" });
+    const advanced = await screen.findByRole("button", { name: "高级操作" });
     expect(advanced).toHaveAttribute("aria-haspopup", "menu");
     expect(advanced).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("仅同步源数据")).not.toBeInTheDocument();
@@ -478,39 +433,27 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.queryByText("本地工作区")).not.toBeInTheDocument();
   });
 
-  it("opens the requirement pool with the matching owner filter from its dashboard todo", async () => {
+  it("drills down from analyzing KPI card and owner flow row to filtered requirements", async () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 12, pullSynced: 12, analysisAnalyzed: 8, ownerResolved: 9, pushPushed: 6, failed: 2 } });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({
+        counts: {
+          total: 12, pullSynced: 12, analysisAnalyzed: 8, ownerResolved: 9, pushPushed: 6, failed: 0, suppressed: 0,
+          workStatusCounts: { pendingAnalysis: 3, analyzing: 2, deferred: 0, analysisDone: 2, inDevelopment: 3, devDone: 0, launched: 2, analyzingGroup: 5, executingGroup: 5, implementedGroup: 2, currentMonthNew: 4 },
+          monthlyNew: [{ month: "2026-11", count: 4 }],
+          ownerFlow: [{ ownerKey: "李四", ownerName: "李四", unassigned: false, total: 5, pendingAnalysis: 2, analyzing: 1, deferred: 0, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 0, completionRate: 0 }],
+        },
+      });
       return Response.json({ items: [], nextCursor: null });
     });
 
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: /待分配负责人/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /分析中需求/ }));
 
     expect(window.location.hash).toBe("#requirements");
-    expect(new URLSearchParams(window.location.search).get("ownerState")).toBe("pending_mapping");
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("ownerState=pending_mapping"), expect.anything()));
-  });
-
-  it("opens the failed push filter from its dashboard todo", async () => {
-    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
-      const path = typeof input === "string" ? input : new Request(input).url;
-      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/sources") return Response.json({ items: [] });
-      if (path.startsWith("/api/batches")) return Response.json({ items: [] });
-      if (path === "/api/overview/metrics") return Response.json({ counts: { total: 12, pullSynced: 12, analysisAnalyzed: 8, ownerResolved: 9, pushPushed: 6, failed: 2 } });
-      return Response.json({ items: [], nextCursor: null });
-    });
-
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: /推送失败/ }));
-
-    expect(window.location.hash).toBe("#requirements");
-    expect(new URLSearchParams(window.location.search).get("push")).toBe("failed");
+    expect(new URLSearchParams(window.location.search).get("workStatus")).toBe("analyzing_group");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("workStatus=analyzing_group"), expect.anything()));
   });
 
   it("opens the group requirements pool from the sidebar with its own scope and count", async () => {
@@ -567,15 +510,15 @@ describe("RQ-Sys local workbench", () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
-      if (path === "/api/overview/metrics") return Response.json({ error: { code: "UNAVAILABLE", message: "temporarily unavailable" } }, { status: 503 });
+      if (path.startsWith("/api/overview/metrics")) return Response.json({ error: { code: "UNAVAILABLE", message: "temporarily unavailable" } }, { status: 503 });
       return Response.json({ items: [], nextCursor: null });
     });
 
     render(<App />);
 
-    const unassignedTodo = await screen.findByRole("button", { name: /待分配负责人/ });
-    expect(unassignedTodo.querySelector(".todo-value")).toHaveTextContent("—");
-    expect(unassignedTodo).toBeDisabled();
+    const analyzingCard = await screen.findByRole("button", { name: /分析中需求/ });
+    expect(analyzingCard.querySelector(".todo-value")).toHaveTextContent("—");
+    expect(analyzingCard).toBeDisabled();
   });
 
   it("shows the my-requirements card with pool counts, links it to the same route as the menu, and opens the page", async () => {
@@ -654,18 +597,23 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.getByRole("heading", { level: 1, name: "数据源与计划" })).toBeInTheDocument();
   });
 
-  it("uses pushFailed (not overall failed) for the push-failed todo card danger tone", async () => {
+  it("drills down from an owner flow row to the filtered requirement list", async () => {
     fetchMock.mockImplementation(async (input) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ready" });
-      if (path === "/api/overview/metrics") return Response.json({
-        counts: { total: 10, pullSynced: 10, analysisAnalyzed: 7, ownerResolved: 10, pushPushed: 10, failed: 3, pushFailed: 0, pushPending: 0, suppressed: 0 },
+      if (path.startsWith("/api/overview/metrics")) return Response.json({
+        counts: {
+          total: 10, pullSynced: 10, analysisAnalyzed: 7, ownerResolved: 10, pushPushed: 10, failed: 0, pushFailed: 0, pushPending: 0, suppressed: 0,
+          workStatusCounts: { pendingAnalysis: 4, analyzing: 2, deferred: 0, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 2, analyzingGroup: 6, executingGroup: 2, implementedGroup: 2, currentMonthNew: 3 },
+          monthlyNew: [{ month: "2026-11", count: 3 }],
+          ownerFlow: [{ ownerKey: "王五", ownerName: "王五", unassigned: false, total: 10, pendingAnalysis: 4, analyzing: 2, deferred: 0, analysisDone: 1, inDevelopment: 1, devDone: 0, launched: 2, completionRate: 20 }],
+        },
       });
       return Response.json({ items: [], nextCursor: null });
     });
     render(<App />);
-    const pushFailedCard = await screen.findByRole("button", { name: /推送失败/ });
-    expect(pushFailedCard.className).toContain("is-ok");
-    expect(pushFailedCard.className).not.toContain("is-danger");
+    fireEvent.click(await screen.findByRole("button", { name: "王五" }));
+    expect(window.location.hash).toBe("#requirements");
+    expect(new URLSearchParams(window.location.search).get("owner")).toBe("王五");
   });
 });
