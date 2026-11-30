@@ -19,6 +19,6 @@ ALTER TABLE requirements
     'launched'
   ));
 
-CREATE INDEX IF NOT EXISTS idx_requirements_pool_work_status
-  ON requirements (pool, work_status)
+CREATE INDEX IF NOT EXISTS idx_requirements_work_status
+  ON requirements (source_config_id, work_status)
   WHERE deleted_at IS NULL AND processing_state = 'active';
