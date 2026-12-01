@@ -954,10 +954,21 @@ h1, h2, h3, h4, h5, h6 {
   gap: 12px;
   flex-wrap: wrap;
 }
+.intake-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
 .intake-form {
   flex-basis: 100%;
   width: 100%;
   margin-top: 8px;
+}
+.intake-form.is-page {
+  margin-top: 0;
 }
 
 .qmore-popover .arco-popover-content {

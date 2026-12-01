@@ -2400,6 +2400,30 @@ describe("RequirementsPanel intake (V02-T04)", () => {
     expect(keys[0]).not.toBe(keys[1]);
   });
 
+  it("switches to a dedicated creation view without list tabs, duplicate toolbar, or bottom table, and returns to the pool", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/people") return Response.json({ items: [] });
+      if (path === "/api/function-modules") return Response.json({ items: [] });
+      return Response.json({ items: [intakeRow], nextCursor: null });
+    });
+    render(<RequirementsPanel onRefresh={() => undefined} />);
+    await screen.findByText(intakeRow.title);
+    expect(screen.getByRole("tab", { name: /全部来源/ })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "重复处理视图" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "新建需求" }));
+    expect(screen.getByRole("button", { name: "返回需求池" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /全部来源/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "重复处理视图" })).not.toBeInTheDocument();
+    expect(screen.queryByText(intakeRow.title)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "返回需求池" }));
+    expect(await screen.findByRole("tab", { name: /全部来源/ })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "重复处理视图" })).toBeInTheDocument();
+    expect(screen.getByText(intakeRow.title)).toBeInTheDocument();
+  });
+
   // PRD-31 R3：草稿生成后立即按草稿标题查询并展示；草稿自带的 similar 不直接展示。
   it("queries similar requirements right after a draft and clears them when re-extraction fails", async () => {
     let drafts = 0;

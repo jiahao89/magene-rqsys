@@ -3,6 +3,7 @@
 // 幂等键在同一次提交意图内复用（失败重试不换键），成功或重新展开表单后重置。
 import { useEffect, useRef, useState } from "react";
 import { Alert as ArcoAlert, Button as ArcoButton, Card as ArcoCard, Divider as ArcoDivider, Form as ArcoForm, Grid as ArcoGrid, Input, Select, Space as ArcoSpace, Tag as ArcoTag, Typography as ArcoTypography } from "@arco-design/web-react";
+import { ArrowLeft } from "lucide-react";
 import { ApiError, AUDIENCE_LEVELS, AUDIENCE_LEVEL_NAMES, REQUIREMENT_INTAKE_CHANNELS, REQUIREMENT_INTAKE_TYPES, createRequirement, extractIntakeDraft, getFunctionModules, getRiceDraft, isAbortError, listKanoEvidence, listKanoRuns, listRequirements, saveRiceDraft, setAudienceTags, triggerKanoRun, updateRequirement, type ChatIntakeDraft, type KanoEvidenceVersionDto, type KanoRunDto, type RequirementSummary, type RiceDraft } from "./api";
 import { ConfirmModal } from "./confirm-modal";
 import { requirementSourceName } from "./requirement-view";
@@ -40,8 +41,17 @@ function intakeErrorMessage(cause: unknown, action: "整理" | "提交", fallbac
   return cause.message;
 }
 
-export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) => void }) {
-  const [open, setOpen] = useState(false);
+export interface IntakeFormProps {
+  onCreated: (requirementId: string) => void;
+  open?: boolean;
+  initialChatOpen?: boolean;
+  backLabel?: string;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function IntakeForm({ onCreated, open: controlledOpen, initialChatOpen = false, backLabel, onOpenChange }: IntakeFormProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [channel, setChannel] = useState<string>("");
@@ -58,7 +68,7 @@ export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) =
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   // PRD-26：聊天粘贴。草稿只填表单，AI 填充的字段带标记，用户确认后才提交。
   const [chatText, setChatText] = useState("");
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(initialChatOpen);
   const [extracting, setExtracting] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [aiFilled, setAiFilled] = useState<string[]>([]);
@@ -77,6 +87,12 @@ export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) =
   const [conflict, setConflict] = useState(false);
   const hasUnsavedInput = open && Boolean(title.trim() || description.trim() || chatText.trim() || constraintNotes.trim() || productModel.trim() || supplementUrl.trim());
   useUnsavedGuard(hasUnsavedInput);
+  useEffect(() => {
+    if (controlledOpen) {
+      setChatOpen(initialChatOpen);
+      setError(null);
+    }
+  }, [controlledOpen, initialChatOpen]);
   // 受控词典模块（G-MODULE）：只提供已发布选项；模块责任人仅作候选提示，不自动分配。
   useEffect(() => {
     if (!open) return;
@@ -89,11 +105,16 @@ export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) =
   }, [open]);
   const moduleCandidate = modules.find((item) => item.name === intakeModule)?.personName ?? null;
 
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
   if (!open) {
     return (
       <ArcoSpace size={8} className="toolbar-actions">
-        <ArcoButton type="primary" size="small" htmlType="button" onClick={() => { setOpen(true); setError(null); }}>新建需求</ArcoButton>
-        <ArcoButton type="secondary" size="small" htmlType="button" onClick={() => { setOpen(true); setChatOpen(true); setError(null); }}>从聊天粘贴</ArcoButton>
+        <ArcoButton type="primary" size="small" htmlType="button" onClick={() => { setChatOpen(false); setOpen(true); setError(null); }}>新建需求</ArcoButton>
+        <ArcoButton type="secondary" size="small" htmlType="button" onClick={() => { setChatOpen(true); setOpen(true); setError(null); }}>从聊天粘贴</ArcoButton>
       </ArcoSpace>
     );
   }
@@ -250,8 +271,24 @@ export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) =
     sourceLabel: requirementSourceName(item),
   }));
 
+  const requestClose = () => {
+    if (hasUnsavedInput) setDiscardConfirmOpen(true);
+    else { setOpen(false); reset(); }
+  };
+
   return <>
-    <ArcoCard className="rq-subcard intake-form" size="small">
+    {backLabel && (
+      <div className="intake-page-header">
+        <ArcoSpace size={12} align="center" wrap>
+          <ArcoButton type="secondary" size="small" htmlType="button" onClick={requestClose} disabled={busy}>
+            <ArrowLeft size={14} />{backLabel}
+          </ArcoButton>
+          <h2 className="rq-section-heading" style={{ margin: 0 }}>{chatOpen ? "从聊天粘贴创建需求" : "新建需求"}</h2>
+        </ArcoSpace>
+        <ArcoTypography.Text type="secondary">提交后自动进入 AI 分析，可在需求详情页分配负责人</ArcoTypography.Text>
+      </div>
+    )}
+    <ArcoCard className={backLabel ? "rq-subcard intake-form is-page" : "rq-subcard intake-form"} size="small">
       <ArcoForm layout="vertical" className="rq-compact-form">
         <div className="intake-chat-block">
           {!chatOpen ? (
@@ -338,7 +375,7 @@ export function IntakeForm({ onCreated }: { onCreated: (requirementId: string) =
 
         <ArcoSpace size={8} wrap className="rq-action-bar">
           <ArcoButton type="primary" size="small" htmlType="button" onClick={() => void submit()} disabled={busy}>提交并进入分析</ArcoButton>
-          <ArcoButton type="secondary" size="small" htmlType="button" onClick={() => { if (hasUnsavedInput) setDiscardConfirmOpen(true); else { setOpen(false); reset(); } }} disabled={busy}>取消</ArcoButton>
+          <ArcoButton type="secondary" size="small" htmlType="button" onClick={requestClose} disabled={busy}>取消</ArcoButton>
           {busy && <ArcoTypography.Text type="secondary" role="status">正在提交…</ArcoTypography.Text>}
         </ArcoSpace>
         {error && <ArcoAlert className="rq-inline-alert" type="error" showIcon role="alert" content={error} />}

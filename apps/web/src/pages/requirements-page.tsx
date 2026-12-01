@@ -244,8 +244,10 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(initialDetailId);
+  const [intakeMode, setIntakeMode] = useState<"manual" | "chat" | null>(null);
   const [selected, setSelected] = useState<RequirementDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(Boolean(initialDetailId));
+  useEffect(() => { setIntakeMode(null); }, [scope, mine]);
   const detailRequestVersion = useRef(0);
   // 列表请求序号：筛选快速切换时丢弃过期响应，避免旧结果覆盖新筛选。
   const listRequestVersion = useRef(0);
@@ -723,6 +725,27 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     </section>;
   }
 
+  if (intakeMode !== null && !mine && !isGroup) {
+    return (
+      <ArcoCard bordered={false} className="rq-card requirements-panel">
+        <IntakeForm
+          open
+          initialChatOpen={intakeMode === "chat"}
+          backLabel="返回需求池"
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setIntakeMode(null);
+          }}
+          onCreated={(id) => {
+            setIntakeMode(null);
+            onRequirementChanged?.();
+            refresh();
+            void open(id, { push: true });
+          }}
+        />
+      </ArcoCard>
+    );
+  }
+
   return <ArcoCard bordered={false} className="rq-card requirements-panel">
     {/* 5c-1：来源是一等维度。采用 Arco Tabs 置于列表上方，带计数、可深链；计数拿不到时只显示文字。
         集团池只有一个 TB 来源，不渲染来源 Tab，也不请求五来源计数。 */}
@@ -828,7 +851,12 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         <ArcoDivider className="req-search-divider" />
         <div className="req-action-row">
           <div className="req-action-row-left">
-            {!isGroup && <IntakeForm onCreated={(id) => { refresh(); void open(id, { push: true }); }} />}
+            {!isGroup && (
+              <ArcoSpace size={8} className="toolbar-actions">
+                <ArcoButton type="primary" size="small" htmlType="button" onClick={() => setIntakeMode("manual")}>新建需求</ArcoButton>
+                <ArcoButton type="secondary" size="small" htmlType="button" onClick={() => setIntakeMode("chat")}>从聊天粘贴</ArcoButton>
+              </ArcoSpace>
+            )}
             {isGroup && (
               <div className="processing-view-switch">
                 <span className="processing-view-switch-label">重复处理</span>
