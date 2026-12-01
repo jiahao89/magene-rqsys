@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Activity, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
+import { Activity, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FileText, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
 import { Alert as ArcoAlert, Badge as ArcoBadge, Breadcrumb as ArcoBreadcrumb, Button as ArcoButton, Card as ArcoCard, Collapse as ArcoCollapse, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Layout as ArcoLayout, Menu as ArcoMenu, Progress as ArcoProgress, Radio as ArcoRadio, Result as ArcoResult, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
 import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listSources, onUnauthorized, publishPriorityRule, runSync, type BatchSummary, type MonthlyNewPoint, type MyRequirementCounts, type OverviewMetrics, type OwnerFlowRow, type PriorityRuleVersion, type RequirementPool, type SourceConfig, type SyncExecutionMode } from "./api";
 import { CACHE_KEYS, invalidateQueryCache } from "./cache";
@@ -20,6 +20,7 @@ const TeamPanel = lazy(() => import("./pages/team-page"));
 const ModulesPanel = lazy(() => import("./pages/modules-page"));
 const SyncRecordsPanel = lazy(() => import("./pages/sync-records-page"));
 const OpsPanel = lazy(() => import("./pages/ops-page"));
+const ProductIntroPanel = lazy(() => import("./pages/product-intro-page"));
 const GuidePanel = lazy(() => import("./pages/guide-page"));
 const SopPanel = lazy(() => import("./pages/sop-page"));
 
@@ -42,10 +43,10 @@ const navigationGroups: { title: string; items: { label: Page; icon: typeof Gaug
     { label: "Team", icon: Users }, { label: "Modules", icon: Blocks }, { label: "Sop", icon: BookOpen },
   ] },
   { title: "设置", items: [
-    { label: "Sources", icon: Database }, { label: "Rules", icon: Settings2 }, { label: "Ops", icon: Activity },
+    { label: "Sources", icon: Database }, { label: "Rules", icon: Settings2 }, { label: "Ops", icon: Activity }, { label: "ProductIntro", icon: FileText },
   ] },
 ];
-const pageTitles: Record<Page, string> = { Overview: "总览", MyRequirements: "我的需求", Requirements: "需求池", GroupRequirements: "集团需求池", RecycleBin: "回收站", Team: "团队管理", Modules: "功能模块", SyncRecords: "同步记录", Sources: "数据源与计划", Rules: "优先级规则", Ops: "作业运维", Guide: "使用指南", Sop: "SOP 与培训" };
+const pageTitles: Record<Page, string> = { Overview: "总览", MyRequirements: "我的需求", Requirements: "需求池", GroupRequirements: "集团需求池", RecycleBin: "回收站", Team: "团队管理", Modules: "功能模块", SyncRecords: "同步记录", Sources: "数据源与计划", Rules: "优先级规则", Ops: "作业运维", ProductIntro: "产品介绍", Guide: "使用指南", Sop: "SOP 与培训" };
 
 function formatRetrySeconds(seconds: number): string {
   if (seconds >= 3600) return `${Math.ceil(seconds / 3600)} 小时`;
@@ -1093,6 +1094,7 @@ function SecondaryContent({ page, tab, sources, loadState, deepLinkRequirementId
   if (page === "Modules") return <ModulesPanel />;
   if (page === "Rules") return <RulesPanel />;
   if (page === "Ops") return <OpsPanel />;
+  if (page === "ProductIntro") return <ProductIntroPanel />;
   if (page === "Guide") return <GuidePanel />;
   if (page === "Sop") return <SopPanel />;
   return (
@@ -1349,7 +1351,7 @@ function RulesPanel() {
 }
 
 function pageDescription(page: Page): string {
-  const descriptions: Record<Page, string> = { Overview: "同步流程的当前健康状态与执行概况。", Requirements: "按需求标题、TB负责人和处理状态检索需求；负责人分配在需求详情页完成。", GroupRequirements: "集团需求池：仅同步执行人名单内的集团需求，数据与产品池完全隔离。", Team: "维护组内人员、飞书账号绑定和 Teambition 负责人映射。", Modules: "维护 AI 分类使用的功能模块、责任人员及词典版本历史。", SyncRecords: "检查同步批次、失败项与可追踪的审计操作。", Sources: "两个需求池的数据源、周计划、收集表与飞书 Base 地址。", MyRequirements: "分配给你的需求；删除后进入回收站，可随时还原；含已排除。", RecycleBin: "你删除的需求保留在这里，可一键还原；不做物理删除。", Rules: "管理已校准的优先级规则；评分映射与校准证据在高级设置中维护。", Ops: "只读查看失败与卡住的作业，辅助定位同步、分析和推送中断。", Guide: "系统工作流、状态含义与日常操作说明。", Sop: "按角色整理的试点标准作业流程（SOP）与 30 分钟培训议程。" };
+  const descriptions: Record<Page, string> = { Overview: "同步流程的当前健康状态与执行概况。", Requirements: "按需求标题、TB负责人和处理状态检索需求；负责人分配在需求详情页完成。", GroupRequirements: "集团需求池：仅同步执行人名单内的集团需求，数据与产品池完全隔离。", Team: "维护组内人员、飞书账号绑定和 Teambition 负责人映射。", Modules: "维护 AI 分类使用的功能模块、责任人员及词典版本历史。", SyncRecords: "检查同步批次、失败项与可追踪的审计操作。", Sources: "两个需求池的数据源、周计划、收集表与飞书 Base 地址。", MyRequirements: "分配给你的需求；删除后进入回收站，可随时还原；含已排除。", RecycleBin: "你删除的需求保留在这里，可一键还原；不做物理删除。", Rules: "管理已校准的优先级规则；评分映射与校准证据在高级设置中维护。", Ops: "只读查看失败与卡住的作业，辅助定位同步、分析和推送中断。", ProductIntro: "面向产品经理与团队负责人的系统架构、迭代历程、日常用法与能力边界说明。", Guide: "系统工作流、状态含义与日常操作说明。", Sop: "按角色整理的试点标准作业流程（SOP）与 30 分钟培训议程。" };
   return descriptions[page];
 }
 

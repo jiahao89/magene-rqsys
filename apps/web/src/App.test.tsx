@@ -616,4 +616,18 @@ describe("RQ-Sys local workbench", () => {
     expect(window.location.hash).toBe("#requirements");
     expect(new URLSearchParams(window.location.search).get("owner")).toBe("王五");
   });
+
+  it("opens the ProductIntro page from the Settings sidebar group", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/health/ready") return Response.json({ status: "ready" });
+      return Response.json({ items: [], nextCursor: null });
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("link", { name: "产品介绍" }));
+    expect(window.location.hash).toBe("#product-intro");
+    expect(await screen.findByRole("heading", { level: 1, name: "产品介绍" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "一、项目概况与工程规模" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "RQ-Sys 系统架构图" })).toBeInTheDocument();
+  });
 });

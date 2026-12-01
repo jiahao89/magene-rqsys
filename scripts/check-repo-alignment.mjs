@@ -171,6 +171,7 @@ const WEB_SHARED = [
   "pages/guide-page.tsx",
   "pages/modules-page.tsx",
   "pages/ops-page.tsx",
+  "pages/product-intro-page.tsx",
   "pages/requirements-page.tsx",
   "pages/sop-page.tsx",
   "pages/sources-page.tsx",
