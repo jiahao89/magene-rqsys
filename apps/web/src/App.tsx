@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Activity, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FileText, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FileText, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
 import { Alert as ArcoAlert, Badge as ArcoBadge, Breadcrumb as ArcoBreadcrumb, Button as ArcoButton, Card as ArcoCard, Collapse as ArcoCollapse, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Layout as ArcoLayout, Menu as ArcoMenu, Progress as ArcoProgress, Radio as ArcoRadio, Result as ArcoResult, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
 import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listSources, onUnauthorized, publishPriorityRule, runSync, type BatchSummary, type MonthlyNewPoint, type MyRequirementCounts, type OverviewMetrics, type OwnerFlowRow, type PriorityRuleVersion, type RequirementPool, type SourceConfig, type SyncExecutionMode } from "./api";
 import { CACHE_KEYS, invalidateQueryCache } from "./cache";
@@ -735,9 +735,11 @@ function App() {
                     <div className="dashboard-mid-grid">
                       <MonthlyTrendCard
                         items={monthlyNew}
+                        ownerRows={ownerFlow}
                         months={dashboardMonths}
                         loading={health === "loading"}
                         onMonthsChange={setDashboardMonths}
+                        onOwnerDrillDown={(filters) => setPage(targetPoolPage, filters)}
                       />
                       <MyRequirementsCard onOpen={() => setPage("MyRequirements")} />
                     </div>
@@ -835,6 +837,11 @@ function App() {
                           <ArcoButton type="secondary" onClick={() => setPage("RecycleBin")} htmlType="button"><Trash2 size={14} />回收站</ArcoButton>
                         </div>
                       )}
+                      {page === "RecycleBin" && (
+                        <div className="heading-actions">
+                          <ArcoButton type="secondary" onClick={() => setPage("MyRequirements")} htmlType="button"><ArrowLeft size={14} />返回我的需求</ArcoButton>
+                        </div>
+                      )}
                       {page === "SyncRecords" && (
                         <ArcoSpace size={8} className="heading-actions">
                           <AdvancedActions busy={busy} health={health} onRunSourceOnly={() => void handleRunSync("source_only")} />
@@ -911,71 +918,136 @@ function MyRequirementsCard({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** PRD-40：月度新增需求趋势卡（近 6 / 12 个月，空月补 0）。 */
+/** PRD-40：需求统计柱状图（支持「按月新增」与「按人员分布」切换）。 */
 function MonthlyTrendCard({
   items,
+  ownerRows,
   months,
   loading,
   onMonthsChange,
+  onOwnerDrillDown,
 }: {
   items: MonthlyNewPoint[];
+  ownerRows: OwnerFlowRow[];
   months: 6 | 12;
   loading: boolean;
   onMonthsChange: (next: 6 | 12) => void;
+  onOwnerDrillDown: (filters: Partial<RequirementListFilters>) => void;
 }) {
+  const [chartMode, setChartMode] = useState<"monthly" | "owner">("monthly");
   const maxCount = Math.max(1, ...items.map((item) => item.count));
   const totalInRange = items.reduce((sum, item) => sum + item.count, 0);
+  const maxOwnerCount = Math.max(1, ...ownerRows.map((row) => row.total));
+  const totalOwnerCount = ownerRows.reduce((sum, row) => sum + row.total, 0);
+
   return (
     <ArcoCard
       bordered={false}
       className="rq-card monthly-trend-panel"
       title={
         <div className="rq-card-title">
-          <h2>月度新增需求</h2>
+          <h2>{chartMode === "monthly" ? "月度新增需求" : "人员需求分布"}</h2>
           <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
-            近 {months} 个月累计新增 {totalInRange} 条活跃需求（Asia/Shanghai）
+            {chartMode === "monthly"
+              ? `近 ${months} 个月累计新增 ${totalInRange} 条活跃需求（Asia/Shanghai）`
+              : `共 ${ownerRows.length} 位负责人/分组 · 合计 ${totalOwnerCount} 条活跃需求；点击柱条下钻`}
           </ArcoTypography.Text>
         </div>
       }
       extra={
-        <ArcoRadio.Group
-          type="button"
-          size="mini"
-          aria-label="月度统计窗口"
-          value={months}
-          onChange={(value: 6 | 12) => onMonthsChange(value)}
-          options={[
-            { label: "近 6 月", value: 6 },
-            { label: "近 12 月", value: 12 },
-          ]}
-        />
+        <ArcoSpace size={8} wrap align="center">
+          <ArcoRadio.Group
+            type="button"
+            size="mini"
+            aria-label="统计维度切换"
+            value={chartMode}
+            onChange={(value: "monthly" | "owner") => setChartMode(value)}
+            options={[
+              { label: "按月", value: "monthly" },
+              { label: "按人员", value: "owner" },
+            ]}
+          />
+          {chartMode === "monthly" && (
+            <ArcoRadio.Group
+              type="button"
+              size="mini"
+              aria-label="月度统计窗口"
+              value={months}
+              onChange={(value: 6 | 12) => onMonthsChange(value)}
+              options={[
+                { label: "近 6 月", value: 6 },
+                { label: "近 12 月", value: 12 },
+              ]}
+            />
+          )}
+        </ArcoSpace>
       }
     >
-      {loading && items.length === 0 ? (
+      {chartMode === "monthly" ? (
+        loading && items.length === 0 ? (
+          <SkeletonCards count={1} />
+        ) : items.length === 0 ? (
+          <ArcoEmpty
+            className="rq-empty"
+            description={
+              <div className="rq-empty-copy">
+                <strong>暂无月度统计数据</strong>
+                <span>连接 API 后自动展示各月新增需求趋势。</span>
+              </div>
+            }
+          />
+        ) : (
+          <div className="monthly-chart" role="list" aria-label="每月新增需求柱状图">
+            {items.map((point) => {
+              const pct = point.count > 0 ? Math.max(8, Math.round((point.count / maxCount) * 100)) : 2;
+              const label = point.month.slice(5) + "月";
+              return (
+                <div className="monthly-bar-col" key={point.month} role="listitem" title={`${point.month}：新增 ${point.count} 条`}>
+                  <span className="monthly-bar-count rq-tabular">{point.count}</span>
+                  <div className="monthly-bar-track">
+                    <div className={`monthly-bar-fill${point.count === 0 ? " is-zero" : ""}`} style={{ height: `${pct}%` }} />
+                  </div>
+                  <span className="monthly-bar-label">{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : loading && ownerRows.length === 0 ? (
         <SkeletonCards count={1} />
-      ) : items.length === 0 ? (
+      ) : ownerRows.length === 0 ? (
         <ArcoEmpty
           className="rq-empty"
           description={
             <div className="rq-empty-copy">
-              <strong>暂无月度统计数据</strong>
-              <span>连接 API 后自动展示各月新增需求趋势。</span>
+              <strong>暂无人员统计数据</strong>
+              <span>同步或新建需求后自动展示各负责人需求数量。</span>
             </div>
           }
         />
       ) : (
-        <div className="monthly-chart" role="list" aria-label="每月新增需求柱状图">
-          {items.map((point) => {
-            const pct = point.count > 0 ? Math.max(8, Math.round((point.count / maxCount) * 100)) : 2;
-            const label = point.month.slice(5) + "月";
+        <div className="monthly-chart is-owner" role="list" aria-label="按人员需求数量柱状图">
+          {ownerRows.map((row) => {
+            const pct = row.total > 0 ? Math.max(8, Math.round((row.total / maxOwnerCount) * 100)) : 2;
+            const shortLabel = row.unassigned ? "未分配" : row.ownerName;
+            const drillFilters: Partial<RequirementListFilters> = row.unassigned
+              ? { ownerState: "pending_mapping" }
+              : { owner: row.ownerName };
             return (
-              <div className="monthly-bar-col" key={point.month} role="listitem" title={`${point.month}：新增 ${point.count} 条`}>
-                <span className="monthly-bar-count rq-tabular">{point.count}</span>
+              <button
+                type="button"
+                className="monthly-bar-col is-clickable"
+                key={row.ownerKey}
+                role="listitem"
+                title={`${row.ownerName}：共 ${row.total} 条（待分析 ${row.pendingAnalysis} · 分析中 ${row.analyzing} · 已上线 ${row.launched}）`}
+                onClick={() => onOwnerDrillDown(drillFilters)}
+              >
+                <span className="monthly-bar-count rq-tabular">{row.total}</span>
                 <div className="monthly-bar-track">
-                  <div className={`monthly-bar-fill${point.count === 0 ? " is-zero" : ""}`} style={{ height: `${pct}%` }} />
+                  <div className={`monthly-bar-fill${row.unassigned ? " is-unassigned" : ""}${row.total === 0 ? " is-zero" : ""}`} style={{ height: `${pct}%` }} />
                 </div>
-                <span className="monthly-bar-label">{label}</span>
-              </div>
+                <span className="monthly-bar-label is-owner-label">{shortLabel}</span>
+              </button>
             );
           })}
         </div>

@@ -1842,3 +1842,31 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--rq-muted);
   padding: 2px 0;
 }
+
+.monthly-chart.is-owner {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.monthly-chart.is-owner .monthly-bar-col {
+  flex: 1 0 54px;
+  max-width: 84px;
+}
+.monthly-bar-col.is-clickable {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.monthly-bar-fill.is-unassigned {
+  background: rgb(var(--warning-6));
+}
+.monthly-bar-label.is-owner-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

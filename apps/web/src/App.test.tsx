@@ -80,6 +80,11 @@ describe("RQ-Sys local workbench", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=6"), expect.anything()));
     fireEvent.click(screen.getByText("近 12 月"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=12"), expect.anything()));
+
+    // 切换柱状图为「按人员」分布
+    fireEvent.click(screen.getByText("按人员"));
+    expect(await screen.findByRole("heading", { name: "人员需求分布" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "按人员需求数量柱状图" })).toBeInTheDocument();
   });
 
   it("keeps the overview rendered when the metrics request fails", async () => {
@@ -579,6 +584,10 @@ describe("RQ-Sys local workbench", () => {
     expect(window.location.hash).toBe("#recycle-bin");
     expect(await screen.findByText("回收站是空的")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/requirements?deleted=true&limit=25"), expect.anything()));
+
+    fireEvent.click(screen.getByRole("button", { name: "返回我的需求" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "我的需求" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#my-requirements");
   });
 
   it("keeps the current hash route when clicking the skip-link", async () => {
