@@ -3727,4 +3727,55 @@ describe("P1 需求池效率升级（总数、批量操作与快速预览抽屉�
     expect(screen.queryByText("第一条需求：骑行数据导出")).not.toBeInTheDocument();
     expect(screen.getByText("第二条需求：蓝牙传感器断开提醒")).toBeInTheDocument();
   });
+
+  it("supports unassigned=true drilldown and syncs source-counts with active filters including manual requirements", async () => {
+    window.history.replaceState(null, "", "/?unassigned=true#requirements");
+    const manualUnassigned = {
+      ...rowA,
+      id: "req-manual-unassigned",
+      sourceType: "web_manual",
+      title: "手工录入且无负责人",
+      pipeline: { pull: "collected", analysis: "pending", owner: "not_required", push: "pending" },
+      ownerName: null,
+    };
+    const requestedUrls: string[] = [];
+    fetchMock.mockImplementation(async (input) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      requestedUrls.push(path);
+      if (path === "/api/people") return jsonOk({ items: [{ name: "张三" }] });
+      if (path.startsWith("/api/requirements/source-counts")) {
+        if (path.includes("unassigned=true")) {
+          return jsonOk({ counts: { teambition: 1, web_manual: 1, base_form: 0, chat_paste: 0, all: 2 } });
+        }
+        return jsonOk({ counts: { teambition: 348, web_manual: 1, base_form: 0, chat_paste: 0, all: 349 } });
+      }
+      if (path.includes("source=web_manual") && path.includes("unassigned=true")) {
+        return jsonOk({ items: [manualUnassigned], nextCursor: null, total: 1 });
+      }
+      if (path.includes("unassigned=true")) {
+        return jsonOk({ items: [{ ...rowA, id: "req-tb-unassigned", title: "TB未指派", pipeline: { ...rowA.pipeline, owner: "pending_mapping" }, ownerName: null }, manualUnassigned], nextCursor: null, total: 2 });
+      }
+      return jsonOk({ items: [], nextCursor: null, total: 0 });
+    });
+
+    render(<RequirementsPanel onRefresh={() => undefined} />);
+    await screen.findByText("手工录入且无负责人");
+    expect(await screen.findByText("1 个筛选已生效")).toBeInTheDocument();
+    expect(arcoSelectText("TB负责人筛选").trim()).toBe("未分配负责人");
+    expect(within(screen.getByRole("tab", { name: /^全部来源/ })).getByText("2")).toBeInTheDocument();
+    expect(within(screen.getByRole("tab", { name: /^手工/ })).getByText("1")).toBeInTheDocument();
+    expect(requestedUrls.some((u) => u.startsWith("/api/requirements/source-counts") && u.includes("unassigned=true"))).toBe(true);
+
+    // 切换「手工」Tab 应保留 unassigned=true 并返回手工未指派需求
+    fireEvent.click(screen.getByRole("tab", { name: /^手工/ }));
+    expect(await screen.findByText("手工录入且无负责人")).toBeInTheDocument();
+    expect(screen.getByText("2 个筛选已生效")).toBeInTheDocument();
+    expect(screen.getByText("已加载 1 / 共 1 条（已应用 2 个筛选）")).toBeInTheDocument();
+
+    // 在下拉中选择具体负责人后再选回「未分配负责人」应正常联动
+    await chooseArcoOption("TB负责人筛选", "张三");
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes("executorName=%E5%BC%A0%E4%B8%89") && !u.includes("unassigned=true"))).toBe(true));
+    await chooseArcoOption("TB负责人筛选", "未分配负责人");
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes("/api/requirements?") && u.includes("unassigned=true") && u.includes("source=web_manual"))).toBe(true));
+  });
 });

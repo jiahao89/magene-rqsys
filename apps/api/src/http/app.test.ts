@@ -1716,6 +1716,34 @@ test("P1 list returns total when provided by search, mine forwards workStatus, a
   });
 });
 
+test("unassigned filter is forwarded to search and source-counts applies non-source filters", async () => {
+  const d = makeDependencies();
+  const searchCalls: unknown[] = [];
+  const sourceCountCalls: unknown[] = [];
+  d.repositories!.requirements!.search = async (q) => { searchCalls.push(q); return { items: [], nextCursor: null }; };
+  d.repositories!.requirements!.sourceCounts = async (q?: unknown) => {
+    sourceCountCalls.push(q);
+    return { teambition: 1, web_manual: 1, base_form: 0, chat_paste: 0, all: 2 };
+  };
+
+  const listRes = await handleApiRequest(new Request("http://localhost/api/requirements?unassigned=true&source=web_manual"), d);
+  assert.equal(listRes.status, 200);
+  assert.deepEqual(searchCalls[0], { unassigned: true, source: "web_manual", deleted: false, pool: "product", limit: 25 });
+
+  const defaultCountsRes = await handleApiRequest(new Request("http://localhost/api/requirements/source-counts"), d);
+  assert.equal(defaultCountsRes.status, 200);
+  assert.equal(sourceCountCalls[0], "product");
+
+  const filteredCountsRes = await handleApiRequest(new Request("http://localhost/api/requirements/source-counts?unassigned=true&workStatus=analyzing_group&source=web_manual"), d);
+  assert.equal(filteredCountsRes.status, 200);
+  assert.deepEqual(sourceCountCalls[1], {
+    pool: "product",
+    unassigned: true,
+    workStatuses: ["pending_analysis", "analyzing"],
+    processingState: "active",
+  });
+});
+
 test("0034 a deleted requirement's detail only reveals deletedBy to the deleter and always reports canRestore", async () => {
   // deleted_by 存登录身份（妙搭 userId），与 auth.actor.id 同口径比较，不需要飞书身份解析。
   const deletedRecord = { ...requirement, deletedAt: "2026-10-08T00:00:00.000Z", deletedBy: "actor-1" } as unknown as RequirementRecord;

@@ -919,7 +919,7 @@ export interface BatchSummary {
 }
 
 // 列表查询参数统一拼装（剔除空值）
-function buildSearch(query: Record<string, string | number | undefined>): string {
+function buildSearch(query: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== "") search.set(key, String(value));
@@ -929,7 +929,7 @@ function buildSearch(query: Record<string, string | number | undefined>): string
 }
 
 /** I3-2：按当前筛选导出需求池 CSV（服务端上限 5000 条；60s 客户端超时）。 */
-export async function exportRequirementsCsv(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; priority?: string; source?: string; sort?: string; batchId?: string; since?: string; until?: string; pool?: RequirementPool; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ csv: string; truncated: boolean }> {
+export async function exportRequirementsCsv(params: { q?: string; executorName?: string; unassigned?: boolean; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: string; source?: string; sort?: string; batchId?: string; since?: string; until?: string; pool?: RequirementPool; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ csv: string; truncated: boolean }> {
   const { fetcher = fetch, signal, ...rest } = params;
   const response = await fetchWithTimeout(fetcher, `/api/requirements/export${buildSearch(rest)}`, signal ? { signal } : {}, CSV_EXPORT_TIMEOUT_MS);
   if (!response.ok) {
@@ -941,9 +941,9 @@ export async function exportRequirementsCsv(params: { q?: string; executorName?:
   return { csv: await response.text(), truncated: response.headers.get("x-rq-truncated") === "true" };
 }
 
-export async function listRequirements(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }> {
-  const { fetcher = fetch, q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor, signal } = params;
-  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }>(`/api/requirements${buildSearch({ q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
+export async function listRequirements(params: { q?: string; executorName?: string; unassigned?: boolean; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }> {
+  const { fetcher = fetch, q, executorName, unassigned, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor, signal } = params;
+  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }>(`/api/requirements${buildSearch({ q, executorName, unassigned: unassigned ? "true" : undefined, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
 }
 
 /** P1：批量操作通用返回体；单条失败不阻断其余条目。 */
@@ -1056,10 +1056,10 @@ export interface RequirementSourceCounts {
   all: number;
 }
 
-export async function getRequirementSourceCounts(params: { pool?: RequirementPool; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<RequirementSourceCounts | null> {
-  const { fetcher = fetch, pool, signal } = params;
+export async function getRequirementSourceCounts(params: { pool?: RequirementPool; q?: string; executorName?: string; unassigned?: boolean; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; batchId?: string; since?: string; until?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<RequirementSourceCounts | null> {
+  const { fetcher = fetch, pool, signal, ...filters } = params;
   try {
-    const result = await requestJson<{ counts?: Partial<Record<keyof RequirementSourceCounts, unknown>> | null }>(`/api/requirements/source-counts${buildSearch({ pool })}`, fetcher, signal);
+    const result = await requestJson<{ counts?: Partial<Record<keyof RequirementSourceCounts, unknown>> | null }>(`/api/requirements/source-counts${buildSearch({ pool, ...filters, unassigned: filters.unassigned ? "true" : undefined })}`, fetcher, signal);
     const counts = result?.counts;
     if (!counts || typeof counts !== "object") return null;
     const keys: Array<keyof RequirementSourceCounts> = ["teambition", "web_manual", "base_form", "chat_paste", "all"];

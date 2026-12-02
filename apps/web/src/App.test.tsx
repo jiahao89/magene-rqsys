@@ -64,7 +64,8 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.getByText("分析中需求")).toBeInTheDocument();
     expect(screen.getByText("执行中需求")).toBeInTheDocument();
     expect(screen.getByText("已实现需求")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "月度新增需求" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "人员需求分布" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "按人员需求数量柱状图" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "需求流转情况" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "张三" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "未分配负责人" })).toBeInTheDocument();
@@ -75,16 +76,25 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.queryByRole("heading", { name: "当前同步来源" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "最近同步" })).not.toBeInTheDocument();
 
-    // 切换集团需求池与近 12 月窗口
+    // 切换集团需求池与按月趋势（近 12 月窗口），再切回「按人员」分布
     fireEvent.click(screen.getByText("集团需求池", { selector: ".arco-radio-button-inner" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=6"), expect.anything()));
+    fireEvent.click(screen.getByText("按月"));
+    expect(await screen.findByRole("heading", { name: "月度新增需求" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "每月新增需求柱状图" })).toBeInTheDocument();
     fireEvent.click(screen.getByText("近 12 月"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=12"), expect.anything()));
 
-    // 切换柱状图为「按人员」分布
     fireEvent.click(screen.getByText("按人员"));
     expect(await screen.findByRole("heading", { name: "人员需求分布" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "按人员需求数量柱状图" })).toBeInTheDocument();
+
+    // 点击「未分配负责人」应下钻 unassigned=true（包含无负责人的手工/未匹配需求），而非只查 ownerState=pending_mapping
+    fireEvent.click(screen.getByRole("button", { name: "未分配负责人" }));
+    await waitFor(() => expect(window.location.hash).toBe("#group-requirements"));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("unassigned")).toBe("true");
+    expect(params.get("ownerState")).toBeNull();
   });
 
   it("keeps the overview rendered when the metrics request fails", async () => {
@@ -217,8 +227,10 @@ describe("RQ-Sys local workbench", () => {
 
     render(<App />);
 
-    expect(await screen.findByText("暂无月度统计数据")).toBeInTheDocument();
+    expect(await screen.findByText("暂无人员统计数据")).toBeInTheDocument();
     expect(screen.getByText("暂无需求流转数据")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("按月"));
+    expect(await screen.findByText("暂无月度统计数据")).toBeInTheDocument();
   });
 
   it("surfaces the server rejection on source save without inventing a local role model", async () => {

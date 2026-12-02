@@ -199,6 +199,7 @@ function requirementListQuery(filter: RequirementListFilters, pool: RequirementP
     pool: pool === "group" ? ("group" as const) : undefined,
     q: filter.title || undefined,
     executorName: filter.owner || undefined,
+    unassigned: filter.unassigned === "true" ? true : undefined,
     pullState: filter.pull || undefined,
     analysisState: filter.analysis || undefined,
     ownerState: filter.ownerState || undefined,
@@ -242,6 +243,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const previewReqVer = useRef(0);
   const [query, setQuery] = useState(initialFilters.title);
   const [executorName, setExecutorName] = useState(initialFilters.owner);
+  const [unassigned, setUnassigned] = useState(initialFilters.unassigned);
   const [people, setPeople] = useState<TeamPerson[]>([]);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const [ownerState, setOwnerState] = useState(initialFilters.ownerState);
@@ -323,13 +325,13 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       document.removeEventListener("click", onClick);
     };
   }, [moreFiltersOpen]);
-  const filters: RequirementListFilters = { title: query.trim(), owner: executorName, pull: pullState, analysis: analysisState, ownerState, push: pushState, processingState, workStatus: workStatusFilter, priority: priorityFilter, source: sourceFilter, sort: prioritySort, batchId: batchId.trim(), from: since, to: until };
+  const filters: RequirementListFilters = { title: query.trim(), owner: executorName, unassigned, pull: pullState, analysis: analysisState, ownerState, push: pushState, processingState, workStatus: workStatusFilter, priority: priorityFilter, source: sourceFilter, sort: prioritySort, batchId: batchId.trim(), from: since, to: until };
   // 已生效筛选：列表行/详情 URL 与刷新必须以「点过筛选」的条件为准，
   // 不能把用户尚未应用的草稿输入写进 URL。
   const appliedFiltersRef = useRef(initialFilters);
   const activeFilterCount = requirementFilterCount(filters);
   // 已生效 = 上一次真正发给服务端的条件；草稿输入不算，否则还没点筛选就显示"已生效"。
-  const [appliedFilterCount, setAppliedFilterCount] = useState(0);
+  const [appliedFilterCount, setAppliedFilterCount] = useState(() => requirementFilterCount(initialFilters));
   const [exportBusy, setExportBusy] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const dateFilterCount = [since, until].filter(Boolean).length;
@@ -363,13 +365,18 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     }
   }, [scope, mine]);
 
-  // 来源计数只影响 Tab 上的数字：接口失败/未部署时静默降级，不打断列表。
+  // 来源计数随当前已生效非来源筛选同步更新；默认无附加筛选时保持无查询参数以兼容按池统计。
   // 集团池只取 all 作为页头条数，不渲染五个来源 Tab。
-  const loadSourceCounts = useCallback(() => {
+  const loadSourceCounts = useCallback((filter: RequirementListFilters = appliedFiltersRef.current) => {
     sourceCountsControllerRef.current?.abort();
     const controller = new AbortController();
     sourceCountsControllerRef.current = controller;
-    void getRequirementSourceCounts({ pool: scope === "group" ? "group" : undefined, signal: controller.signal }).then((counts) => {
+    const { source: _ignoredSource, sort: _ignoredSort, processingState: queryProcessingState, ...countFilters } = requirementListQuery(filter, scope);
+    void getRequirementSourceCounts({
+      ...countFilters,
+      processingState: queryProcessingState === "suppressed" ? "suppressed" : undefined,
+      signal: controller.signal,
+    }).then((counts) => {
       if (controller.signal.aborted) return;
       setSourceCounts(counts);
       if (isGroup) onGroupCountChangeRef.current?.(counts?.all ?? null);
@@ -380,7 +387,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     void load(initialFilters, null);
     let cancelled = false;
     if (!mine) {
-      loadSourceCounts();
+      loadSourceCounts(initialFilters);
       void listTeamPeople()
         .then((list) => { if (!cancelled) setPeople(list); })
         .catch((cause: unknown) => { if (!cancelled && !isAbortError(cause)) setPeopleError(errorText(cause)); });
@@ -547,6 +554,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       }
       // 先局部刷新详情（保留内容），再让总览数据在后台静默更新；不整页重载。
       await open(detailKey, { silent: true });
+      if (!mine) loadSourceCounts(appliedFiltersRef.current);
       onRefresh();
       setNotice(message);
       return true;
@@ -567,6 +575,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       setNotice("已移入回收站");
       setNoticeAction(<ArcoButton type="text" size="mini" htmlType="button" onClick={openRecycleBinLink}>前往回收站</ArcoButton>);
       if (detailId === targetId) closeDetail();
+      if (!mine) loadSourceCounts(appliedFiltersRef.current);
       onRequirementChanged?.();
       onRefresh();
     } catch (cause) {
@@ -619,6 +628,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     setAppliedFilterCount(requirementFilterCount(next));
     window.history.replaceState(null, "", requirementPoolUrl(window.location.pathname || "/", next, null, window.location.hash));
     void load(next, null);
+    if (!mine) loadSourceCounts(next);
   };
 
   const applyFilters = () => {
@@ -638,6 +648,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     setAppliedFilterCount(requirementFilterCount(next));
     window.history.replaceState(null, "", requirementPoolUrl(window.location.pathname || "/", next, null, window.location.hash));
     void load(next, null);
+    if (!mine) loadSourceCounts(next);
   };
 
   // 来源 Tab 切换：立即生效、重置游标；URL / 导出 / 分页继续共用同一个 source 参数。
@@ -654,15 +665,16 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const clearFilters = () => {
     setAppliedFilterCount(0);
     const cleared = { ...emptyRequirementListFilters };
-    setQuery(""); setExecutorName(""); setPullState(""); setOwnerState(""); setAnalysisState(""); setPushState(""); setProcessingState(cleared.processingState); setWorkStatusFilter(""); setPriorityFilter(""); setSourceFilter(""); setPrioritySort(""); setBatchId(""); setSince(""); setUntil("");
+    setQuery(""); setExecutorName(""); setUnassigned(""); setPullState(""); setOwnerState(""); setAnalysisState(""); setPushState(""); setProcessingState(cleared.processingState); setWorkStatusFilter(""); setPriorityFilter(""); setSourceFilter(""); setPrioritySort(""); setBatchId(""); setSince(""); setUntil("");
     window.history.replaceState(null, "", requirementPoolUrl(window.location.pathname || "/", cleared, null, window.location.hash));
     void load(cleared, null);
+    if (!mine) loadSourceCounts(cleared);
   };
 
   const refresh = () => {
     // 手动刷新：列表与详情各自静默更新（不整页重载）；总览数据由 onRefresh 在后台静默刷新。
     void load(appliedFiltersRef.current, null);
-    if (!mine) loadSourceCounts();
+    if (!mine) loadSourceCounts(appliedFiltersRef.current);
     if (detailId) void open(detailId, { silent: true });
     onRefresh();
   };
@@ -734,6 +746,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       setQuickAssignRow(null);
       setNoticeAction(null);
       setNotice(`已指派负责人为 ${user.name}，并加入飞书推送队列`);
+      if (!mine) loadSourceCounts(appliedFiltersRef.current);
       onRequirementChanged?.();
       onRefresh();
     } catch (cause) {
@@ -741,7 +754,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     } finally {
       setQuickAssignBusy(false);
     }
-  }, [quickAssignRow, onRefresh, onRequirementChanged]);
+  }, [quickAssignRow, onRefresh, onRequirementChanged, mine, loadSourceCounts]);
 
   // P1 批量操作（单批按 50 条分块发送，单条失败不阻断其余条目）
   const chunkIds = (ids: string[]) => {
@@ -767,6 +780,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         const okSet = new Set(succeededIds);
         const nowIso = new Date().toISOString();
         setRows((prev) => prev.map((row) => okSet.has(row.id) ? { ...row, workStatus: nextStatus, workStatusUpdatedAt: nowIso } : row));
+        if (!mine) loadSourceCounts(appliedFiltersRef.current);
         onRefresh();
       }
       if (failedItems.length > 0) {
@@ -802,6 +816,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
           manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: nowIso },
           pipeline: { ...row.pipeline, owner: "manually_mapped", push: "pending" },
         } : row));
+        if (!mine) loadSourceCounts(appliedFiltersRef.current);
         onRequirementChanged?.();
         onRefresh();
       }
@@ -835,6 +850,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         setListTotal((prev) => prev === null ? null : Math.max(0, prev - succeededIds.length));
         if (previewId && okSet.has(previewId)) { setPreviewId(null); setPreviewDetail(null); }
         setNoticeAction(<ArcoButton type="text" size="mini" htmlType="button" onClick={openRecycleBinLink}>前往回收站</ArcoButton>);
+        if (!mine) loadSourceCounts(appliedFiltersRef.current);
         onRequirementChanged?.();
         onRefresh();
       }
@@ -983,7 +999,23 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
               <ArcoInput allowClear aria-label="搜索需求标题" placeholder="搜索需求标题或批次 ID…" value={query} onChange={(value: string) => { setQuery(value); if (value === "" && appliedFiltersRef.current.title) commitFilters({ ...filters, title: "" }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyFilters(); } }} />
             </div>
             <div className="qfield">
-              <ArcoSelect aria-label="TB负责人筛选" value={executorName} onChange={(value: string) => { setExecutorName(value); commitFilters({ ...filters, owner: value }); }} style={{ minWidth: 150 }} options={[{ label: "全部负责人", value: "" }, ...people.filter((person) => person.name).map((person) => ({ label: person.name!, value: person.name! }))]} />
+              <ArcoSelect
+                aria-label="TB负责人筛选"
+                value={unassigned === "true" && !executorName ? "__unassigned__" : executorName}
+                onChange={(value: string) => {
+                  if (value === "__unassigned__") {
+                    setExecutorName("");
+                    setUnassigned("true");
+                    commitFilters({ ...filters, owner: "", unassigned: "true" });
+                  } else {
+                    setExecutorName(value);
+                    setUnassigned("");
+                    commitFilters({ ...filters, owner: value, unassigned: "" });
+                  }
+                }}
+                style={{ minWidth: 150 }}
+                options={[{ label: "全部负责人", value: "" }, { label: "未分配负责人", value: "__unassigned__" }, ...people.filter((person) => person.name).map((person) => ({ label: person.name!, value: person.name! }))]}
+              />
             </div>
             <div className="qfield">
               <ArcoSelect aria-label="处理状态筛选" value={workStatusFilter} onChange={(value: string) => { setWorkStatusFilter(value); commitFilters({ ...filters, workStatus: value }); }} style={{ minWidth: 160 }} options={workStatusFilterOptions.map(([value, label]) => ({ label, value }))} />

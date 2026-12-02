@@ -1802,13 +1802,72 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+.monthly-chart-stage {
+  min-height: 176px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+.monthly-chart-view {
+  width: 100%;
+  animation: trendChartEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.monthly-trend-title {
+  animation: trendSoftFade 0.2s ease-out both;
+}
+.trend-card-controls {
+  min-height: 24px;
+}
+.trend-window-toggle {
+  display: inline-flex;
+  animation: trendWindowEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes trendChartEnter {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes trendSoftFade {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes trendWindowEnter {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes monthlyBarRise {
+  from {
+    transform: scaleY(0.08);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 .monthly-chart {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
   gap: 10px;
   align-items: end;
-  height: 168px;
-  padding: 12px 4px 2px;
+  height: 176px;
+  padding: 12px 4px 10px;
+  box-sizing: border-box;
 }
 .monthly-bar-col {
   display: flex;
@@ -1839,7 +1898,9 @@ h1, h2, h3, h4, h5, h6 {
   width: 100%;
   border-radius: 6px 6px 2px 2px;
   background: rgb(var(--primary-6));
-  transition: height 0.25s ease, opacity 0.15s ease;
+  transform-origin: bottom center;
+  animation: monthlyBarRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease;
 }
 .monthly-bar-fill.is-zero {
   background: var(--color-fill-4);
@@ -1942,7 +2003,7 @@ h1, h2, h3, h4, h5, h6 {
   align-items: flex-end;
   gap: 12px;
   overflow-x: auto;
-  padding-bottom: 6px;
+  scrollbar-width: thin;
 }
 .monthly-chart.is-owner .monthly-bar-col {
   flex: 1 0 54px;
@@ -1963,4 +2024,13 @@ h1, h2, h3, h4, h5, h6 {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: reduce) {
+  .monthly-chart-view,
+  .monthly-trend-title,
+  .trend-window-toggle,
+  .monthly-bar-fill {
+    animation: none;
+    transition: none;
+  }
 }

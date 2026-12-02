@@ -51,6 +51,7 @@ export const RequirementListQuerySchema = z.object({
   pullState: z.enum(["pending", "running", "synced", "failed"]).optional(),
   analysisState: z.enum(["pending", "running", "analyzed", "failed_retryable"]).optional(),
   ownerState: z.enum(["pending_mapping", "auto_mapped", "manually_mapped", "not_required"]).optional(),
+  unassigned: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   pushState: z.enum(["pending", "running", "pushed", "failed"]).optional(),
   // 重复决策派生的处理状态筛选：active / suppressed（含 duplicate 与 ignored）。
   processingState: z.enum(["active", "suppressed"]).optional(),

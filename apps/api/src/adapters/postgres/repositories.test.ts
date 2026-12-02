@@ -988,3 +988,28 @@ test("Perf Wave 1: analysis-run aiCallStats collapses to 1 CTE query and listByR
   await analyses.listByRequirement("req-1");
   assert.match(calls[1]!.sql, /CASE WHEN analysis_version=MAX\(analysis_version\) OVER \(\) THEN structured_result ELSE NULL END AS structured_result/);
 });
+
+test("unassigned search and filtered sourceCounts align with overview unassigned owner semantics", async () => {
+  const { pool, calls } = recordingPool();
+  const store = new PostgresRepositories(pool);
+  await store.requirements.search({ unassigned: true, source: "web_manual", limit: 25 });
+  const searchSql = calls[0]!.sql;
+  const searchValues = calls[0]!.values as unknown[];
+  assert.match(searchSql, /COALESCE\(NULLIF\(btrim\(r\.manual_owner_name\),''\).*IS NULL/);
+  assert.equal(searchSql.includes("r.owner_state=$5") && searchValues[4] === "pending_mapping", false);
+  const searchMax = Math.max(...[...searchSql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+  assert.equal(searchValues.length, searchMax);
+
+  await store.requirements.sourceCounts({
+    pool: "product",
+    unassigned: true,
+    workStatuses: ["pending_analysis", "analyzing"],
+  });
+  const countSql = calls[1]!.sql;
+  const countValues = calls[1]!.values as unknown[];
+  assert.match(countSql, /COALESCE\(NULLIF\(btrim\(r\.manual_owner_name\),''\).*IS NULL/);
+  assert.match(countSql, /r\.work_status = ANY\(/);
+  assert.match(countSql, /r\.deleted_at IS NULL/);
+  const countMax = Math.max(...[...countSql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+  assert.equal(countValues.length, countMax);
+});

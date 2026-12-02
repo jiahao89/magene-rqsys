@@ -12,6 +12,8 @@
 export interface RequirementListFilters {
   title: string;
   owner: string;
+  /** 未分配负责人筛选（"true" 或 ""，与总览“未分配负责人”口径一致）。 */
+  unassigned: string;
   pull: string;
   analysis: string;
   ownerState: string;
@@ -62,6 +64,7 @@ export function parseRequirementSource(value: string | null | undefined): string
 export const emptyRequirementListFilters: RequirementListFilters = {
   title: "",
   owner: "",
+  unassigned: "",
   pull: "",
   analysis: "",
   ownerState: "",
@@ -79,6 +82,7 @@ export const emptyRequirementListFilters: RequirementListFilters = {
 export const requirementFilterParams = [
   "title",
   "owner",
+  "unassigned",
   "pull",
   "analysis",
   "ownerState",
@@ -98,6 +102,7 @@ export function readRequirementListFilters(search: string): RequirementListFilte
   return {
     title: params.get("title")?.trim() ?? "",
     owner: params.get("owner")?.trim() ?? "",
+    unassigned: params.get("unassigned")?.trim() === "true" ? "true" : "",
     pull: params.get("pull")?.trim() ?? "",
     analysis: params.get("analysis")?.trim() ?? "",
     ownerState: params.get("ownerState")?.trim() ?? "",

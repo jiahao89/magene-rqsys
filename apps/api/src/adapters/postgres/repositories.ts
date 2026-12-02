@@ -19,7 +19,7 @@ import type {
   ModuleDictionaryRepository, PersonMappingRepository, PmSnapshotRepository,
   PipelineJobRepository, PriorityRuleRepository, RequirementQueryRepository, OpsMetricsRepository, SystemFlagRepository,
   RequirementSearchCursor, SourceConfigRepository, SourceSnapshotRepository, SyncBatchRepository, SyncItemRepository, TeamDirectoryRepository,
-  RequirementScoringRepository, RequirementDashboardStats,
+  RequirementScoringRepository, RequirementDashboardStats, RequirementSourceCountsQuery,
 } from "../../application/repositories.js";
 import { encodeDeletedRequirementCursor, encodeRequirementCursor } from "../../application/requirement-cursor.js";
 import { encodeBatchCursor } from "../../application/batch-cursor.js";
@@ -109,6 +109,25 @@ function ownerMatchSql(ownerParam:string):string{
 	const nameActive=`pm.source_config_id=r.source_config_id AND pm.active AND r.executor_name IS NOT NULL AND pm.normalized_name=${normExpr}`;
 	const uniqueTarget=(cond:string)=>`(EXISTS (SELECT 1 FROM person_mappings pm WHERE ${cond} AND pm.feishu_user_id=${ownerParam}::text AND pm.feishu_id_type='user_id') AND (SELECT count(DISTINCT pm.feishu_user_id||'|'||pm.feishu_id_type) FROM person_mappings pm WHERE ${cond})=1)`;
 	return `CASE WHEN r.manual_owner_feishu_user_id IS NOT NULL THEN (r.manual_owner_feishu_user_id=${ownerParam}::text AND r.manual_owner_feishu_id_type='user_id') WHEN EXISTS (SELECT 1 FROM person_mappings pm WHERE ${tbActive}) THEN ${uniqueTarget(tbActive)} ELSE ${uniqueTarget(nameActive)} END`;
+}
+/** PRD-40：与总览“按负责人流转 / 未分配负责人”一致的生效负责人展示名表达式。 */
+function effectiveOwnerNameSql(alias="r"):string{
+	return `COALESCE(NULLIF(btrim(${alias}.manual_owner_name),''), (SELECT pm.teambition_display_name FROM person_mappings pm WHERE pm.source_config_id=${alias}.source_config_id AND pm.active AND ${alias}.executor_user_id IS NOT NULL AND pm.teambition_user_id=${alias}.executor_user_id AND NULLIF(btrim(pm.teambition_display_name),'') IS NOT NULL ORDER BY pm.updated_at DESC LIMIT 1), NULLIF(btrim(${alias}.executor_name),''))`;
+}
+function executorNameFilterSql(param:string):string{
+	return `(lower(btrim(COALESCE(NULLIF(btrim(r.manual_owner_name),''), r.executor_name)))=lower(btrim(${param})) OR lower(btrim(r.executor_name))=lower(btrim(${param})))`;
+}
+function processingStateFilterSql(param:string):string{
+	return `((${param}::text='active' AND r.processing_state='active') OR (${param}::text='suppressed' AND r.processing_state<>'active') OR r.processing_state=${param}::text)`;
+}
+function poolFilterSql(param:string):string{
+	return `((${param}::text='product' AND (r.source_config_id IS NULL OR sc.pool='product')) OR (${param}::text='group' AND sc.pool='group'))`;
+}
+function sourceFilterSql(param:string):string{
+	return `((${param}::text='teambition' AND r.source_type='teambition') OR (${param}::text='web_manual' AND r.source_type='web_manual' AND COALESCE(r.source_payload->>'intakeOrigin','')<>'chat_paste') OR (${param}::text='base_form' AND r.source_type='base_form') OR (${param}::text='chat_paste' AND r.source_type='web_manual' AND r.source_payload->>'intakeOrigin'='chat_paste'))`;
+}
+function deletedFilterSql(param:string):string{
+	return `((${param}::boolean AND r.deleted_at IS NOT NULL) OR (NOT ${param}::boolean AND r.deleted_at IS NULL))`;
 }
 function isPgUniqueViolation(error:unknown,constraint?:string):boolean{
 	let current=error;
@@ -545,15 +564,7 @@ async getDashboardStats(pool:SourcePool,months:number,now:Date):Promise<Requirem
     GROUP BY month_key`,["rqsys-fixture-%",pool]),
     this.pool.query(`${scopedCte}, resolved AS (
       SELECT r.work_status,
-        COALESCE(
-          NULLIF(btrim(r.manual_owner_name), ''),
-          (SELECT pm.teambition_display_name FROM person_mappings pm
-           WHERE pm.source_config_id=r.source_config_id AND pm.active
-             AND r.executor_user_id IS NOT NULL AND pm.teambition_user_id=r.executor_user_id
-             AND NULLIF(btrim(pm.teambition_display_name), '') IS NOT NULL
-           ORDER BY pm.updated_at DESC LIMIT 1),
-          NULLIF(btrim(r.executor_name), '')
-        ) AS effective_owner_name
+        ${effectiveOwnerNameSql("r")} AS effective_owner_name
       FROM scoped r
     )
     SELECT
@@ -623,20 +634,21 @@ async getDashboardStats(pool:SourcePool,months:number,now:Date):Promise<Requirem
     ownerFlow:assignedRows,
   };
 }
-async search(q:{q?:string;executorName?:string;pullState?:PullState;analysisState?:AnalysisState;ownerState?:OwnerState;pushState?:PushState;processingState?:string;workStatuses?:WorkStatus[];priority?:PriorityLevel;source?:"teambition"|"web_manual"|"base_form"|"chat_paste";ownerFeishuUserId?:string;deleted?:boolean;deletedBy?:string;pool?:SourcePool|"all";sort?:"created_desc"|"priority_asc";batchId?:string;since?:string;until?:string;limit:number;cursor?:RequirementSearchCursor;deletedCursor?:{deletedAt:string;id:string}}){
+async search(q:{q?:string;executorName?:string;pullState?:PullState;analysisState?:AnalysisState;ownerState?:OwnerState;unassigned?:boolean;pushState?:PushState;processingState?:string;workStatuses?:WorkStatus[];priority?:PriorityLevel;source?:"teambition"|"web_manual"|"base_form"|"chat_paste";ownerFeishuUserId?:string;deleted?:boolean;deletedBy?:string;pool?:SourcePool|"all";sort?:"created_desc"|"priority_asc";batchId?:string;since?:string;until?:string;limit:number;cursor?:RequirementSearchCursor;deletedCursor?:{deletedAt:string;id:string}}){
 // 0034：回收站固定按 deleted_at DESC,id DESC 分页（跨池聚合时 created_at 排序会乱），其它列表保持原排序。
 const recycle=q.deleted===true,prioritySort=!recycle&&q.sort==='priority_asc',limit=prioritySort?Math.min(q.limit,100):q.limit,cursor=prioritySort||recycle?undefined:q.cursor;const values:unknown[]=[q.q===undefined?null:escapeIlikePattern(q.q),q.executorName??null,q.pullState??null,q.analysisState??null,q.ownerState??null,q.pushState??null,q.batchId??null,q.since??null,q.until??null,cursor?.createdAt??null,cursor?.id??null,limit+1,q.processingState??null,q.priority??null,...(recycle?[]:[prioritySort?"priority_asc":null])];let sourceFilter="";
-if(q.source!==undefined){values.push(q.source);const n=values.length;sourceFilter=` AND (($${n}::text='teambition' AND r.source_type='teambition') OR ($${n}::text='web_manual' AND r.source_type='web_manual' AND COALESCE(r.source_payload->>'intakeOrigin','')<>'chat_paste') OR ($${n}::text='base_form' AND r.source_type='base_form') OR ($${n}::text='chat_paste' AND r.source_type='web_manual' AND r.source_payload->>'intakeOrigin'='chat_paste'))`;}// pool="all" 时整段不追加参数：SQL 里没有占位符的绑定参数会让 PostgreSQL 报 could not determine data type。
-let poolFilter="";if(q.pool!=="all"){values.push(q.pool??"product");const poolParam=values.length;poolFilter=` AND (($${poolParam}::text='product' AND (r.source_config_id IS NULL OR sc.pool='product')) OR ($${poolParam}::text='group' AND sc.pool='group'))`;}
+if(q.source!==undefined){values.push(q.source);sourceFilter=` AND ${sourceFilterSql(`$${values.length}`)}`;}// pool="all" 时整段不追加参数：SQL 里没有占位符的绑定参数会让 PostgreSQL 报 could not determine data type。
+let poolFilter="";if(q.pool!=="all"){values.push(q.pool??"product");poolFilter=` AND ${poolFilterSql(`$${values.length}`)}`;}
 let workStatusFilter="";if(q.workStatuses&&q.workStatuses.length>0){values.push(q.workStatuses);const wsParam=values.length;workStatusFilter=` AND r.work_status = ANY($${wsParam}::text[])`;}
+let unassignedFilter="";if(q.unassigned!==undefined){unassignedFilter=` AND ${effectiveOwnerNameSql("r")} ${q.unassigned?"IS NULL":"IS NOT NULL"}`;}
 // 0034：我的需求（人工负责人优先；否则 TB 执行人映射，无 TB 映射时回落规范化姓名）/ 回收站（只看本人删除，deleted_by=妙搭 userId）。
 let ownerFilter="";if(q.ownerFeishuUserId!==undefined){values.push(q.ownerFeishuUserId);const ownerParam=values.length;ownerFilter=` AND (${ownerMatchSql(`$${ownerParam}`)})`;}
-values.push(q.deleted===true);const deletedParam=values.length;const deletedFilter=` AND (($${deletedParam}::boolean AND r.deleted_at IS NOT NULL) OR (NOT $${deletedParam}::boolean AND r.deleted_at IS NULL))`;
+values.push(q.deleted===true);const deletedFilter=` AND ${deletedFilterSql(`$${values.length}`)}`;
 values.push(q.deletedBy??null);const deletedByParam=values.length;const deletedByFilter=` AND ($${deletedByParam}::text IS NULL OR r.deleted_by=$${deletedByParam}::text)`;
 // 回收站游标：与 ORDER BY (date_trunc('milliseconds', deleted_at AT TIME ZONE 'UTC') DESC,id DESC) 同一组键，避免微秒截断导致跨页重复/漏行。
 values.push(q.deletedCursor?.deletedAt??null);const deletedCursorAt=values.length;values.push(q.deletedCursor?.id??null);const deletedCursorId=values.length;const deletedCursorFilter=` AND ($${deletedCursorAt}::timestamptz IS NULL OR (date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$${deletedCursorAt}::timestamptz AT TIME ZONE 'UTC'),$${deletedCursorId}::uuid))`;
 const countSelect=(!cursor&&!q.deletedCursor)?", COUNT(*) OVER()::int AS matched_total":"";
-const{rows}=await this.pool.query(`SELECT ${REQUIREMENT_LIST_COLUMNS}, sv.priority AS current_score_priority${countSelect} FROM requirements r LEFT JOIN requirement_score_versions sv ON sv.id=r.current_score_version_id LEFT JOIN source_configs sc ON sc.id=r.source_config_id WHERE ($1::text IS NULL OR r.title ILIKE '%'||$1||'%') AND ($2::text IS NULL OR lower(btrim(COALESCE(NULLIF(btrim(r.manual_owner_name),''), r.executor_name)))=lower(btrim($2)) OR lower(btrim(r.executor_name))=lower(btrim($2))) AND ($3::text IS NULL OR r.pull_state=$3) AND ($4::text IS NULL OR r.analysis_state=$4) AND ($5::text IS NULL OR r.owner_state=$5) AND ($6::text IS NULL OR r.push_state=$6) AND ($7::uuid IS NULL OR r.latest_batch_id=$7) AND ($8::timestamptz IS NULL OR r.last_seen_at >= $8) AND ($9::timestamptz IS NULL OR r.last_seen_at <= $9) AND ($10::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$10::timestamptz AT TIME ZONE 'UTC'),$11::uuid)) AND ($13::text IS NULL OR ($13::text='active' AND r.processing_state='active') OR ($13::text='suppressed' AND r.processing_state<>'active') OR r.processing_state=$13::text) AND ($14::text IS NULL OR COALESCE(r.priority_override, sv.priority)=$14::text)`+sourceFilter+poolFilter+workStatusFilter+ownerFilter+deletedFilter+deletedByFilter+deletedCursorFilter+(recycle?" ORDER BY date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12":" ORDER BY CASE WHEN $15::text='priority_asc' THEN CASE COALESCE(r.priority_override, sv.priority) WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ELSE 0 END, date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12"),values);const more=rows.length>limit,page=rows.slice(0,limit);const last=page.at(-1);const total=(!cursor&&!q.deletedCursor)?(rows.length===0?0:(rows[0]?.matched_total!==undefined&&rows[0]?.matched_total!==null?Number(rows[0].matched_total):undefined)):undefined;return{items:page.map(requirement),nextCursor:!more||!last||prioritySort?null:(recycle?encodeDeletedRequirementCursor({deletedAt:asDate(last.deleted_at)!,id:String(last.id)}):encodeRequirementCursor({createdAt:asDate(last.created_at)!,id:String(last.id)})),...(total===undefined?{}:{total})};}
+const{rows}=await this.pool.query(`SELECT ${REQUIREMENT_LIST_COLUMNS}, sv.priority AS current_score_priority${countSelect} FROM requirements r LEFT JOIN requirement_score_versions sv ON sv.id=r.current_score_version_id LEFT JOIN source_configs sc ON sc.id=r.source_config_id WHERE ($1::text IS NULL OR r.title ILIKE '%'||$1||'%') AND ($2::text IS NULL OR ${executorNameFilterSql("$2")}) AND ($3::text IS NULL OR r.pull_state=$3) AND ($4::text IS NULL OR r.analysis_state=$4) AND ($5::text IS NULL OR r.owner_state=$5) AND ($6::text IS NULL OR r.push_state=$6) AND ($7::uuid IS NULL OR r.latest_batch_id=$7) AND ($8::timestamptz IS NULL OR r.last_seen_at >= $8) AND ($9::timestamptz IS NULL OR r.last_seen_at <= $9) AND ($10::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'),r.id)<(date_trunc('milliseconds',$10::timestamptz AT TIME ZONE 'UTC'),$11::uuid)) AND ($13::text IS NULL OR ${processingStateFilterSql("$13")}) AND ($14::text IS NULL OR COALESCE(r.priority_override, sv.priority)=$14::text)`+sourceFilter+poolFilter+workStatusFilter+unassignedFilter+ownerFilter+deletedFilter+deletedByFilter+deletedCursorFilter+(recycle?" ORDER BY date_trunc('milliseconds', r.deleted_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12":" ORDER BY CASE WHEN $15::text='priority_asc' THEN CASE COALESCE(r.priority_override, sv.priority) WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END ELSE 0 END, date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC,r.id DESC LIMIT $12"),values);const more=rows.length>limit,page=rows.slice(0,limit);const last=page.at(-1);const total=(!cursor&&!q.deletedCursor)?(rows.length===0?0:(rows[0]?.matched_total!==undefined&&rows[0]?.matched_total!==null?Number(rows[0].matched_total):undefined)):undefined;return{items:page.map(requirement),nextCursor:!more||!last||prioritySort?null:(recycle?encodeDeletedRequirementCursor({deletedAt:asDate(last.deleted_at)!,id:String(last.id)}):encodeRequirementCursor({createdAt:asDate(last.created_at)!,id:String(last.id)})),...(total===undefined?{}:{total})};}
 // 0034：我的需求计数（含已压制、不含已删除），按池拆分；owner=人工负责人或 TB 执行人映射（含姓名回落）。
 async mineCounts(ownerFeishuUserId:string){
   // 口径：人工负责人优先；否则按 TB 执行人 user_id 或规范化姓名要求唯一活跃映射；已压制计入、已删除不计。
@@ -704,7 +716,31 @@ async restoreDeleted(p:{requirementId:string;deleterUserId:string;audit?:{actorI
     return{outcome:"forbidden" as const};
   }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
 }
-async sourceCounts(pool?:SourcePool){const{rows}=await this.pool.query("SELECT COUNT(*) FILTER (WHERE r.source_type='teambition')::int AS teambition, COUNT(*) FILTER (WHERE r.source_type='web_manual' AND COALESCE(r.source_payload->>'intakeOrigin','')<>'chat_paste')::int AS web_manual, COUNT(*) FILTER (WHERE r.source_type='base_form')::int AS base_form, COUNT(*) FILTER (WHERE r.source_type='web_manual' AND r.source_payload->>'intakeOrigin'='chat_paste')::int AS chat_paste, COUNT(*)::int AS total FROM requirements r LEFT JOIN source_configs sc ON sc.id=r.source_config_id WHERE r.processing_state='active' AND r.deleted_at IS NULL AND (($1::text='product' AND (r.source_config_id IS NULL OR sc.pool='product')) OR ($1::text='group' AND sc.pool='group'))",[pool??"product"]);const row=rows[0]??{};return{teambition:Number(row.teambition??0),web_manual:Number(row.web_manual??0),base_form:Number(row.base_form??0),chat_paste:Number(row.chat_paste??0),all:Number(row.total??0)};}
+async sourceCounts(input?:SourcePool|RequirementSourceCountsQuery){
+const query:RequirementSourceCountsQuery=typeof input==="string"?{pool:input}:(input??{});
+const values:unknown[]=[];
+const processingState=query.processingState??"active";
+const conds:string[]=[
+  processingState==="active"?"r.processing_state='active'":(() => {values.push(processingState);return processingStateFilterSql(`$${values.length}`);})(),
+  query.deleted===true?"r.deleted_at IS NOT NULL":"r.deleted_at IS NULL",
+];
+if(query.deletedBy!==undefined){values.push(query.deletedBy);conds.push(`r.deleted_by=$${values.length}::text`);}
+if(query.pool!=="all"){values.push(query.pool??"product");conds.push(poolFilterSql(`$${values.length}`));}
+if(query.q!==undefined){values.push(escapeIlikePattern(query.q));conds.push(`r.title ILIKE '%'||$${values.length}||'%'`);}
+if(query.executorName!==undefined){values.push(query.executorName);conds.push(executorNameFilterSql(`$${values.length}`));}
+if(query.pullState!==undefined){values.push(query.pullState);conds.push(`r.pull_state=$${values.length}`);}
+if(query.analysisState!==undefined){values.push(query.analysisState);conds.push(`r.analysis_state=$${values.length}`);}
+if(query.ownerState!==undefined){values.push(query.ownerState);conds.push(`r.owner_state=$${values.length}`);}
+if(query.unassigned!==undefined){conds.push(`${effectiveOwnerNameSql("r")} ${query.unassigned?"IS NULL":"IS NOT NULL"}`);}
+if(query.pushState!==undefined){values.push(query.pushState);conds.push(`r.push_state=$${values.length}`);}
+if(query.workStatuses&&query.workStatuses.length>0){values.push(query.workStatuses);conds.push(`r.work_status = ANY($${values.length}::text[])`);}
+if(query.priority!==undefined){values.push(query.priority);conds.push(`COALESCE(r.priority_override, sv.priority)=$${values.length}::text`);}
+if(query.ownerFeishuUserId!==undefined){values.push(query.ownerFeishuUserId);conds.push(`(${ownerMatchSql(`$${values.length}`)})`);}
+if(query.batchId!==undefined){values.push(query.batchId);conds.push(`r.latest_batch_id=$${values.length}::uuid`);}
+if(query.since!==undefined){values.push(query.since);conds.push(`r.last_seen_at >= $${values.length}::timestamptz`);}
+if(query.until!==undefined){values.push(query.until);conds.push(`r.last_seen_at <= $${values.length}::timestamptz`);}
+const joinScore=query.priority!==undefined?" LEFT JOIN requirement_score_versions sv ON sv.id=r.current_score_version_id":"";
+const{rows}=await this.pool.query(`SELECT COUNT(*) FILTER (WHERE r.source_type='teambition')::int AS teambition, COUNT(*) FILTER (WHERE r.source_type='web_manual' AND COALESCE(r.source_payload->>'intakeOrigin','')<>'chat_paste')::int AS web_manual, COUNT(*) FILTER (WHERE r.source_type='base_form')::int AS base_form, COUNT(*) FILTER (WHERE r.source_type='web_manual' AND r.source_payload->>'intakeOrigin'='chat_paste')::int AS chat_paste, COUNT(*)::int AS total FROM requirements r LEFT JOIN source_configs sc ON sc.id=r.source_config_id${joinScore} WHERE ${conds.join(" AND ")}`,values);const row=rows[0]??{};return{teambition:Number(row.teambition??0),web_manual:Number(row.web_manual??0),base_form:Number(row.base_form??0),chat_paste:Number(row.chat_paste??0),all:Number(row.total??0)};}
 async updateAnalysisState(requirementId:string,to:AnalysisState){
     // CAS：并发迁移只允许一个写入成功；重读后若仍合法则重试，否则按原 transition 规则抛错。
     for(let attempt=0;attempt<3;attempt+=1){

@@ -640,6 +640,8 @@ export interface RequirementQueryRepository {
     pullState?: PullState;
     analysisState?: AnalysisState;
     ownerState?: OwnerState;
+    /** 仅未分配或已分配负责人筛选（与总览“未分配负责人”口径一致）。 */
+    unassigned?: boolean;
     pushState?: PushState;
     /** 处理状态筛选（active / suppressed / suppressed_duplicate / suppressed_ignored）。 */
     processingState?: string;
@@ -667,8 +669,8 @@ export interface RequirementQueryRepository {
     // 0034：回收站的 (deleted_at,id) 游标；和 cursor 互斥。
     deletedCursor?: DeletedRequirementSearchCursor;
   }): Promise<{ items: RequirementRecord[]; nextCursor: string | null; total?: number }>;
-  /** 5c-2：来源 Tab 计数。范围与列表默认一致（processing_state='active'），四种来源互斥。 */
-  sourceCounts?(pool?: SourcePool): Promise<{ teambition: number; web_manual: number; base_form: number; chat_paste: number; all: number }>;
+  /** 5c-2：来源 Tab 计数。支持按列表同口径筛选（忽略 source），默认 processing_state='active'，四种来源互斥。 */
+  sourceCounts?(input?: SourcePool | RequirementSourceCountsQuery): Promise<{ teambition: number; web_manual: number; base_form: number; chat_paste: number; all: number }>;
   get(id: string): Promise<RequirementRecord | null>;
   // 0034：我的需求计数（含已压制、不含已删除），按池拆分；owner 口径=人工负责人或唯一活跃的 TB 执行人映射。
   mineCounts?(ownerFeishuUserId: string): Promise<{ product: number; group: number; total: number; suppressed: number }>;
@@ -740,4 +742,25 @@ export interface RequirementQueryRepository {
    * 锁随事务结束自动释放；内存/测试桩直接执行 fn。
    */
   withRequirementLock?<T>(requirementId: string, fn: () => Promise<T>): Promise<T>;
+}
+
+/** 5c-2：来源 Tab 计数筛选口径（除 source 外与列表检索同口径）。 */
+export interface RequirementSourceCountsQuery {
+  pool?: SourcePool | "all";
+  q?: string;
+  executorName?: string;
+  pullState?: PullState;
+  analysisState?: AnalysisState;
+  ownerState?: OwnerState;
+  unassigned?: boolean;
+  pushState?: PushState;
+  processingState?: string;
+  workStatuses?: WorkStatus[];
+  priority?: PriorityLevel;
+  ownerFeishuUserId?: string;
+  deleted?: boolean;
+  deletedBy?: string;
+  batchId?: string;
+  since?: string;
+  until?: string;
 }

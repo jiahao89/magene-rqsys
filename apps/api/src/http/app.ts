@@ -1318,6 +1318,42 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
       return json({ requirementId, outcome: result.outcome, sourceVersion: result.sourceVersion, ...(result.outcome === "updated" || result.outcome === "replay" ? { substantiveChanged: result.substantiveChanged } : {}) }, 200);
     } catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
   }
+  function pickRequirementFilters(
+    data: {
+      q?: string | undefined;
+      executorName?: string | undefined;
+      pullState?: Parameters<RequirementQueryRepository["search"]>[0]["pullState"] | undefined;
+      analysisState?: Parameters<RequirementQueryRepository["search"]>[0]["analysisState"] | undefined;
+      ownerState?: Parameters<RequirementQueryRepository["search"]>[0]["ownerState"] | undefined;
+      unassigned?: boolean | undefined;
+      pushState?: Parameters<RequirementQueryRepository["search"]>[0]["pushState"] | undefined;
+      processingState?: string | undefined;
+      priority?: Parameters<RequirementQueryRepository["search"]>[0]["priority"] | undefined;
+      source?: Parameters<RequirementQueryRepository["search"]>[0]["source"] | undefined;
+      batchId?: string | undefined;
+      since?: string | undefined;
+      until?: string | undefined;
+    },
+    workStatuses?: Parameters<RequirementQueryRepository["search"]>[0]["workStatuses"] | null | undefined,
+    options?: { includeSource?: boolean },
+  ) {
+    return {
+      ...(data.q === undefined ? {} : { q: data.q }),
+      ...(data.executorName === undefined ? {} : { executorName: data.executorName }),
+      ...(data.pullState === undefined ? {} : { pullState: data.pullState }),
+      ...(data.analysisState === undefined ? {} : { analysisState: data.analysisState }),
+      ...(data.ownerState === undefined ? {} : { ownerState: data.ownerState }),
+      ...(data.unassigned === undefined ? {} : { unassigned: data.unassigned }),
+      ...(data.pushState === undefined ? {} : { pushState: data.pushState }),
+      ...(data.processingState === undefined ? {} : { processingState: data.processingState }),
+      ...(workStatuses ? { workStatuses } : {}),
+      ...(data.priority === undefined ? {} : { priority: data.priority }),
+      ...(options?.includeSource !== false && data.source !== undefined ? { source: data.source } : {}),
+      ...(data.batchId === undefined ? {} : { batchId: data.batchId }),
+      ...(data.since === undefined ? {} : { since: data.since }),
+      ...(data.until === undefined ? {} : { until: data.until }),
+    };
+  }
   if (method === "GET" && url.pathname === "/api/requirements") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
@@ -1339,13 +1375,14 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     const cursor = parsed.data.sort === "priority_asc" || recycle ? undefined : decodeRequirementCursor(parsed.data.cursor);
     const deletedCursor = recycle ? decodeDeletedRequirementCursor(parsed.data.cursor) : undefined;
     if (parsed.data.sort !== "priority_asc" && parsed.data.cursor !== undefined && (recycle ? deletedCursor === undefined : cursor === undefined)) return jsonError("VALIDATION_FAILED", "Invalid cursor.");
-    const page = await repositories.requirements.search({ ...(parsed.data.q === undefined ? {} : { q: parsed.data.q }), ...(parsed.data.executorName === undefined ? {} : { executorName: parsed.data.executorName }), ...(parsed.data.pullState === undefined ? {} : { pullState: parsed.data.pullState }), ...(parsed.data.analysisState === undefined ? {} : { analysisState: parsed.data.analysisState }), ...(parsed.data.ownerState === undefined ? {} : { ownerState: parsed.data.ownerState }), ...(parsed.data.pushState === undefined ? {} : { pushState: parsed.data.pushState }),
-      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(workStatuses ? { workStatuses } : {}), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }), ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
+    const page = await repositories.requirements.search({
+      ...pickRequirementFilters(parsed.data, workStatuses),
       // 0034：回收站=本人删除的记录（deleted_by 存妙搭 userId）；mine=我的需求（负责人口径）。
       ...(recycle ? { deleted: true as const, deletedBy: auth.actor.id } : { deleted: false as const }),
       ...(parsed.data.mine === true ? { ownerFeishuUserId: identity!.feishuUserId! } : {}),
-      pool, ...(recycle ? {} : parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }), ...(parsed.data.batchId === undefined ? {} : { batchId: parsed.data.batchId }), ...(parsed.data.since === undefined ? {} : { since: parsed.data.since }), ...(parsed.data.until === undefined ? {} : { until: parsed.data.until }), limit: parsed.data.limit,
-      ...(cursor === undefined ? {} : { cursor }), ...(deletedCursor === undefined ? {} : { deletedCursor }) });
+      pool, ...(recycle ? {} : parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }), limit: parsed.data.limit,
+      ...(cursor === undefined ? {} : { cursor }), ...(deletedCursor === undefined ? {} : { deletedCursor }),
+    });
     const payload = await requirementListPayload(repositories, page, pool);
     // 回收站恒为登录身份过滤（identityResolved=true）；我的需求在解析失败时已提前返回空页。
     return json(recycle || identityRequired ? { ...payload, identityResolved: true } : payload);
@@ -1356,15 +1393,13 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
     const query = Object.fromEntries(url.searchParams.entries());
     const parsed = RequirementExportQuerySchema.safeParse(query); if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const workStatuses = parsed.data.workStatus !== undefined ? expandWorkStatusFilter(parsed.data.workStatus) : undefined;
+    if (parsed.data.workStatus !== undefined && !workStatuses) return jsonError("VALIDATION_FAILED", "Invalid workStatus filter.");
     const exportLimit = 5000;
     const page = await repositories.requirements.search({
-      ...(parsed.data.q === undefined ? {} : { q: parsed.data.q }), ...(parsed.data.executorName === undefined ? {} : { executorName: parsed.data.executorName }), pool: parsed.data.pool,
-      ...(parsed.data.pullState === undefined ? {} : { pullState: parsed.data.pullState }), ...(parsed.data.analysisState === undefined ? {} : { analysisState: parsed.data.analysisState }),
-      ...(parsed.data.ownerState === undefined ? {} : { ownerState: parsed.data.ownerState }), ...(parsed.data.pushState === undefined ? {} : { pushState: parsed.data.pushState }),
-      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }),
-      ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
-      ...(parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }), ...(parsed.data.batchId === undefined ? {} : { batchId: parsed.data.batchId }),
-      ...(parsed.data.since === undefined ? {} : { since: parsed.data.since }), ...(parsed.data.until === undefined ? {} : { until: parsed.data.until }),
+      ...pickRequirementFilters(parsed.data, workStatuses),
+      pool: parsed.data.pool,
+      ...(parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }),
       limit: exportLimit + 1,
     });
     const truncated = page.items.length > exportLimit;
@@ -1407,11 +1442,8 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     const cursor = parsed.data.sort === "priority_asc" ? undefined : decodeRequirementCursor(parsed.data.cursor);
     if (parsed.data.sort !== "priority_asc" && parsed.data.cursor !== undefined && cursor === undefined) return jsonError("VALIDATION_FAILED", "Invalid cursor.");
     const page = await repositories.requirements.search({
-      ...(parsed.data.q === undefined ? {} : { q: parsed.data.q }), ...(parsed.data.executorName === undefined ? {} : { executorName: parsed.data.executorName }),
-      ...(parsed.data.pullState === undefined ? {} : { pullState: parsed.data.pullState }), ...(parsed.data.analysisState === undefined ? {} : { analysisState: parsed.data.analysisState }),
-      ...(parsed.data.ownerState === undefined ? {} : { ownerState: parsed.data.ownerState }), ...(parsed.data.pushState === undefined ? {} : { pushState: parsed.data.pushState }),
-      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(workStatuses ? { workStatuses } : {}), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }),
-      ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }), ...(parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }),
+      ...pickRequirementFilters(parsed.data, workStatuses),
+      ...(parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }),
       ownerFeishuUserId: identity.feishuUserId!, deleted: false,
       pool: parsed.data.pool, limit: parsed.data.limit, ...(cursor === undefined ? {} : { cursor }),
     });
@@ -1496,15 +1528,36 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     }
     return json({ totalRequested: uniqueIds.length, succeededIds, failedItems });
   }
-  // 5c-2：来源 Tab 计数。与列表默认范围一致（只统计 active），四种来源互斥；失败时前端隐藏计数，不影响列表。
+  // 5c-2：来源 Tab 计数。支持按列表同口径筛选（忽略 source），无附加筛选时保持按池统计；失败时前端隐藏计数，不影响列表。
   if (method === "GET" && url.pathname === "/api/requirements/source-counts") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements?.sourceCounts) return jsonError("DEPENDENCY_UNAVAILABLE");
-    const poolParam = url.searchParams.get("pool");
-    if (poolParam !== null && poolParam !== "product" && poolParam !== "group") return jsonError("VALIDATION_FAILED");
+    const query = Object.fromEntries(url.searchParams.entries());
+    const parsed = RequirementListQuerySchema.safeParse(query); if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const workStatuses = parsed.data.workStatus !== undefined ? expandWorkStatusFilter(parsed.data.workStatus) : undefined;
+    if (parsed.data.workStatus !== undefined && !workStatuses) return jsonError("VALIDATION_FAILED", "Invalid workStatus filter.");
+    const extraFilters = pickRequirementFilters(parsed.data, workStatuses, { includeSource: false });
+    const recycle = parsed.data.deleted === true;
+    const identityRequired = parsed.data.mine === true;
+    const hasExtraFilters = Object.keys(extraFilters).length > 0 || recycle || identityRequired;
+    const identity = identityRequired ? await resolveFeishuIdentity(dependencies, auth.actor.id) : null;
+    if (identity) { const unavailable = identityUnavailable(identity); if (unavailable) return unavailable; }
+    if (identity && !identity.ok) return json({ counts: { teambition: 0, web_manual: 0, base_form: 0, chat_paste: 0, all: 0 } });
     try {
-      // 集团池页面只取 all 一个数字，不渲染五来源 Tab；接口仍按池统计。
-      const counts = await repositories.requirements.sourceCounts((poolParam ?? "product") as SourcePool);
+      if (!hasExtraFilters) {
+        // 集团池页面只取 all 一个数字，不渲染五来源 Tab；无筛选时按池统计。
+        const counts = await repositories.requirements.sourceCounts(parsed.data.pool);
+        return json({ counts });
+      }
+      const poolExplicit = url.searchParams.has("pool");
+      const pool: SourcePool | "all" = recycle && !poolExplicit ? "all" : parsed.data.pool;
+      const counts = await repositories.requirements.sourceCounts({
+        pool,
+        ...extraFilters,
+        processingState: extraFilters.processingState ?? "active",
+        ...(recycle ? { deleted: true as const, deletedBy: auth.actor.id } : {}),
+        ...(identityRequired ? { ownerFeishuUserId: identity!.feishuUserId! } : {}),
+      });
       return json({ counts });
     } catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
   }

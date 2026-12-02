@@ -359,11 +359,24 @@ paths:
       summary: Count requirements by source for the source tabs (5c-2)
       description: >-
         Returns mutually exclusive counts for the four source tabs plus the active total.
-        Scope matches the list default (processing_state='active') and is isolated by pool
+        Supports the same filter parameters as the list (excluding source) and is isolated by pool
         (缺省 product；集团页只取 all，不渲染四个来源 Tab)。
         The Web client hides the counters when this endpoint fails and keeps the list usable.
       parameters:
         - $ref: '#/components/parameters/Pool'
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: executorName, in: query, schema: { type: string } }
+        - { name: pullState, in: query, schema: { type: string } }
+        - { name: analysisState, in: query, schema: { type: string } }
+        - { name: ownerState, in: query, schema: { type: string } }
+        - { name: unassigned, in: query, schema: { type: string, enum: [true, false] } }
+        - { name: pushState, in: query, schema: { type: string } }
+        - { name: processingState, in: query, schema: { type: string, enum: [active, suppressed] } }
+        - { name: workStatus, in: query, schema: { type: string } }
+        - { name: priority, in: query, schema: { type: string, enum: [P0, P1, P2, P3] } }
+        - { name: batchId, in: query, schema: { type: string, format: uuid } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: until, in: query, schema: { type: string, format: date-time } }
       responses:
         '200':
           description: Source counts.
@@ -395,8 +408,10 @@ paths:
         - { name: pullState, in: query, schema: { type: string } }
         - { name: analysisState, in: query, schema: { type: string } }
         - { name: ownerState, in: query, schema: { type: string } }
+        - { name: unassigned, in: query, schema: { type: string, enum: [true, false] } }
         - { name: pushState, in: query, schema: { type: string } }
         - { name: processingState, in: query, schema: { type: string, enum: [active, suppressed] } }
+        - { name: workStatus, in: query, schema: { type: string } }
         - { name: priority, in: query, schema: { type: string, enum: [P0, P1, P2, P3] } }
         - { name: source, in: query, schema: { type: string, enum: [teambition, web_manual, base_form, chat_paste] } }
         - { name: sort, in: query, schema: { type: string, enum: [created_desc, priority_asc] } }
@@ -434,6 +449,13 @@ paths:
         - name: ownerState
           in: query
           schema: { $ref: '#/components/schemas/OwnerState' }
+        - name: unassigned
+          in: query
+          description: >-
+            true matches requirements with no effective owner (manual owner, active person mapping,
+            and TB executor display name are all empty — aligned with Overview's 未分配负责人 row,
+            including manual and base_form requirements whose owner_state is not_required).
+          schema: { type: string, enum: [true, false] }
         - name: pushState
           in: query
           schema: { $ref: '#/components/schemas/PushState' }
