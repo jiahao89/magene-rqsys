@@ -17,7 +17,10 @@ describe("workbench routes", () => {
     expect(readWorkbenchRoute("#team", "")).toEqual({ page: "Team", tab: null });
     expect(readWorkbenchRoute("#sync-records", "")).toEqual({ page: "SyncRecords", tab: null });
     expect(readWorkbenchRoute("#ops", "")).toEqual({ page: "Ops", tab: null });
-    expect(readWorkbenchRoute("#sop", "")).toEqual({ page: "Sop", tab: null });
+    expect(readWorkbenchRoute("#sop", "")).toEqual({ page: "HelpCenter", tab: "sop" });
+    expect(readWorkbenchRoute("#guide", "")).toEqual({ page: "HelpCenter", tab: "guide" });
+    expect(readWorkbenchRoute("#product-intro", "")).toEqual({ page: "HelpCenter", tab: "intro" });
+    expect(readWorkbenchRoute("#help", "")).toEqual({ page: "HelpCenter", tab: null });
     expect(readWorkbenchRoute("#group-requirements", "")).toEqual({ page: "GroupRequirements", tab: null });
   });
 
@@ -45,6 +48,6 @@ describe("workbench routes", () => {
   it("builds merged-page routes without the legacy fragments", () => {
     expect(workbenchUrl("/app/app-id", "", "Team")).toBe("/app/app-id#team");
     expect(workbenchUrl("/app/app-id", "", "SyncRecords")).toBe("/app/app-id#sync-records");
-    expect(workbenchUrl("/app/app-id", "", "Sop")).toBe("/app/app-id#sop");
+    expect(workbenchUrl("/app/app-id", "", "HelpCenter")).toBe("/app/app-id#help");
   });
 });

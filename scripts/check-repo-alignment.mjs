@@ -169,6 +169,7 @@ const WEB_SHARED = [
   "intake-form.tsx",
   "overview-ai.tsx",
   "pages/guide-page.tsx",
+  "pages/help-center-page.tsx",
   "pages/modules-page.tsx",
   "pages/ops-page.tsx",
   "pages/product-intro-page.tsx",

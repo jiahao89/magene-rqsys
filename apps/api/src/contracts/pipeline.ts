@@ -82,6 +82,21 @@ export const WorkStatusUpdateSchema = z.strictObject({
   workStatus: z.enum(["pending_analysis", "analyzing", "deferred", "analysis_done", "in_development", "dev_done", "launched"]),
 });
 
+// P1 批量操作请求体（单次上限 50 条）
+export const BatchRequirementIdsSchema = z.strictObject({
+  requirementIds: z.array(z.uuid()).min(1).max(50),
+});
+export const BatchWorkStatusUpdateSchema = z.strictObject({
+  requirementIds: z.array(z.uuid()).min(1).max(50),
+  workStatus: z.enum(["pending_analysis", "analyzing", "deferred", "analysis_done", "in_development", "dev_done", "launched"]),
+});
+export const BatchOwnerUpdateSchema = z.strictObject({
+  requirementIds: z.array(z.uuid()).min(1).max(50),
+  feishuUserId: z.string().min(1),
+  feishuIdType: z.enum(["open_id", "user_id", "union_id"]),
+  tbDisplayName: z.string().nullable().optional(),
+});
+
 // PRD-40：GET /api/overview/metrics 查询参数
 export const OverviewMetricsQuerySchema = z.object({
   pool: z.enum(["product", "group"]).default("product"),

@@ -753,9 +753,10 @@ describe("RequirementsPanel (ticket 17)", () => {
     // V02-T07 复查：手工来源的描述必须显示编辑后的当前值，而不是 source_payload 的初版快照。
     expect(screen.getByText("编辑后的当前描述")).toBeInTheDocument();
     expect(screen.queryByText("初版描述")).not.toBeInTheDocument();
-    // 已分析完成时不能提示“AI 分析未完成”；仍保留人工重跑入口。
+    // 已分析完成时不能提示“AI 分析未完成”；重跑入口收进「更多操作」菜单。
     expect(screen.queryByText(/AI 分析未完成/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "重新分析" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    expect(await screen.findByRole("menuitem", { name: /重新分析/ })).toBeInTheDocument();
     // 非 TB 来源不挂字段来源徽标：整页没有 TB，也没有字段徽标，只保留字段名。
     expect(screen.queryAllByText("TB")).toHaveLength(0);
     expect(document.querySelectorAll(".req-field-label .tb-badge")).toHaveLength(0);
@@ -1430,7 +1431,8 @@ describe("RequirementsPanel (ticket 17)", () => {
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
     const actions = screen.getByRole("group", { name: "需求操作" });
-    expect(within(actions).getByText("会消耗一次模型调用")).toBeInTheDocument();
+    fireEvent.click(within(actions).getByRole("button", { name: "更多操作" }));
+    expect(await screen.findByRole("menuitem", { name: /会消耗一次模型调用/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "历史与高级" }));
     const contextSection = screen.getByRole("region", { name: "补充上下文" });
     expect(within(contextSection).getByText("会消耗一次模型调用")).toBeInTheDocument();
@@ -1696,7 +1698,8 @@ describe("RequirementsPanel (ticket 17)", () => {
 
     expect(screen.getByText("尚未分析")).toBeInTheDocument();
     expect(screen.queryByText("模块建议")).not.toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("group", { name: "需求操作" })).getByRole("button", { name: "重试 AI 分析" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "需求操作" })).getByRole("button", { name: "更多操作" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /重试 AI 分析/ }));
     expect(await screen.findByText("AI 分析重试已入队")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/analysis/req-1/retry", expect.objectContaining({ method: "POST" })));
   });
@@ -1731,13 +1734,20 @@ describe("RequirementsPanel (ticket 17)", () => {
     const actions = within(await screen.findByRole("group", { name: "需求操作" }));
 
     expect(actions.getByRole("button", { name: "分配 / 变更负责人" })).toBeEnabled();
-    const retryAnalysis = actions.getByRole("button", { name: "重新分析" });
-    expect(retryAnalysis).toBeEnabled();
-    expect(retryAnalysis.getAttribute("title")).toBe("重新提交 AI 分析（会消耗一次模型调用）");
-    const retryPush = actions.getByRole("button", { name: "重试 Base 推送" });
-    expect(retryPush).toBeDisabled();
-    expect(retryPush.getAttribute("title")).toContain("无需重试");
     expect(actions.getByRole("button", { name: "刷新" })).toBeInTheDocument();
+    const moreBtn = actions.getByRole("button", { name: "更多操作" });
+    expect(moreBtn).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(moreBtn);
+    const retryAnalysisItem = await screen.findByRole("menuitem", { name: /重新分析/ });
+    expect(retryAnalysisItem.className).not.toMatch(/disabled/);
+    expect(within(retryAnalysisItem).getByTitle("重新提交 AI 分析（会消耗一次模型调用）")).toBeInTheDocument();
+    const retryPushItem = screen.getByRole("menuitem", { name: "重试 Base 推送" });
+    expect(retryPushItem.className).toMatch(/disabled/);
+    expect(within(retryPushItem).getByTitle(/无需重试/)).toBeInTheDocument();
+    // P0：阅读动线调整为「先需求原文，后 AI 初筛定级」；评估数作为 Tab 角标呈现。
+    const infoHeading = screen.getByRole("heading", { name: "需求信息" });
+    const triageHeading = screen.getByRole("heading", { name: "AI 初筛与 PM 一键定级" });
+    expect(Boolean(infoHeading.compareDocumentPosition(triageHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByText(/已推送完成/)).toBeInTheDocument();
     expect(screen.queryByText(/拉取 synced/)).not.toBeInTheDocument();
   });
@@ -1886,14 +1896,12 @@ describe("RequirementsPanel (ticket 17)", () => {
     expect(moreFiltersButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("批次 ID 筛选")).not.toBeInTheDocument();
 
+    // P0：下拉项变更后立即触发筛选并展示已生效计数；清除筛选恢复为「全部负责人」。
     await chooseArcoOption("TB负责人筛选", "毕梓浩");
-    // 草稿未提交时不显示"已生效"，点「筛选」后才出现
-    expect(screen.queryByText(/个筛选已生效/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "筛选" }));
     expect(await screen.findByText("1 个筛选已生效")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     expect(screen.queryByText(/个筛选已生效/)).not.toBeInTheDocument();
-    expect(arcoSelectText("TB负责人筛选").trim()).toBe("全部 TB 负责人");
+    expect(arcoSelectText("TB负责人筛选").trim()).toBe("全部负责人");
 
     // UI 修复：更多筛选是自定义浮层，点击面板外部或按 Escape 都应关闭，避免遮挡工具栏。
     fireEvent.click(moreFiltersButton);
@@ -3133,6 +3141,10 @@ describe("My requirements and recycle bin (PRD §4.13)", () => {
     expect(window.location.search).toContain("pool=group");
     expect(window.location.search).toContain("stage=mine");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/requirements/mine?pool=group&limit=25", expect.anything()));
+
+    // P0：「我的需求」支持业务状态分段即时筛选。
+    fireEvent.click(screen.getByRole("radio", { name: "未结束" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/requirements/mine?pool=group&workStatus=pending_analysis"), expect.anything()));
   });
 
   it("deletes a requirement only after confirmation and removes it from the list", async () => {
@@ -3614,5 +3626,105 @@ describe("Wave 1 frontend hardening regressions", () => {
     if (resolveDelayedSilentRefresh) {
       resolveDelayedSilentRefresh(jsonOk(currentReq));
     }
+  });
+});
+
+describe("P1 需求池效率升级（总数、批量操作与快速预览抽屉）", () => {
+  const rowA = {
+    id: "11111111-1111-4111-8111-111111111111",
+    platformRequirementId: "RQ-000101",
+    sourceRequirementId: "tb-101",
+    sourceType: "teambition",
+    sourceChannel: null,
+    title: "第一条需求：骑行数据导出",
+    description: "希望导出骑行 FIT 文件",
+    productModel: null,
+    requirementType: null,
+    constraintNotes: null,
+    supplementUrl: null,
+    intakeModule: null,
+    audience: { tags: [], confirmed: false, version: 0 },
+    sourceVersion: 1,
+    pipeline: { pull: "synced", analysis: "analyzed", owner: "pending_mapping", push: "pending" },
+    processingState: "active",
+    workStatus: "pending_analysis",
+    pool: "product",
+    ownerName: null,
+    updatedAt: "2026-12-01T10:00:00.000Z",
+    source: { description: "希望导出骑行 FIT 文件" },
+  };
+  const rowB = {
+    ...rowA,
+    id: "22222222-2222-4222-8222-222222222222",
+    platformRequirementId: "RQ-000102",
+    sourceRequirementId: "tb-102",
+    title: "第二条需求：蓝牙传感器断开提醒",
+    description: "蓝牙断连时弹窗提醒",
+    updatedAt: "2026-12-01T09:00:00.000Z",
+    source: { description: "蓝牙断连时弹窗提醒" },
+  };
+
+  it("displays total matched count, supports batch workStatus/owner/delete, and supports quick-preview drawer navigation", async () => {
+    const batchCalls: Array<{ path: string; body: unknown }> = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/people") return jsonOk({ items: [] });
+      if (path.startsWith("/api/requirements/source-counts")) return jsonOk({ counts: { teambition: 2, web_manual: 0, base_form: 0, chat_paste: 0, all: 2 } });
+      if (path === "/api/feishu/users?q=%E5%BC%A0%E4%B8%89") {
+        return jsonOk({ items: [{ openId: "ou_zs", userId: "u_zs", name: "张三" }] });
+      }
+      if (path.startsWith("/api/requirements/batch-") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        batchCalls.push({ path, body });
+        if (path.endsWith("/batch-delete")) {
+          return jsonOk({ totalRequested: 2, succeededIds: [rowA.id], failedItems: [{ id: rowB.id, message: "该需求已被他人删除" }] });
+        }
+        return jsonOk({ totalRequested: 2, succeededIds: [rowA.id, rowB.id], failedItems: [] });
+      }
+      if (path === `/api/requirements/${rowA.id}`) {
+        return jsonOk({ ...rowA, analysis: null, analyses: [], duplicates: [], duplicateCandidates: [] });
+      }
+      if (path === `/api/requirements/${rowB.id}`) {
+        return jsonOk({ ...rowB, analysis: null, analyses: [], duplicates: [], duplicateCandidates: [] });
+      }
+      return jsonOk({ items: [rowA, rowB], nextCursor: "cursor-next", total: 142 });
+    });
+
+    render(<RequirementsPanel onRefresh={() => undefined} />);
+    await screen.findByText("第一条需求：骑行数据导出");
+    expect(screen.getByText("已加载 2 / 共 142 条")).toBeInTheDocument();
+
+    // 先测试快速预览抽屉与「上一条/下一条」及「全屏打开详情」
+    fireEvent.click(screen.getByRole("button", { name: "快速预览：第一条需求：骑行数据导出" }));
+    expect(await screen.findByText("快速预览")).toBeInTheDocument();
+    expect(await screen.findByText("希望导出骑行 FIT 文件")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上一条" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "下一条" }));
+    expect(await screen.findByText("蓝牙断连时弹窗提醒")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "全屏打开详情" }));
+    expect(await screen.findByRole("heading", { name: "需求信息" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /返回需求池/ }));
+    await screen.findByText("第一条需求：骑行数据导出");
+
+    // 勾选两条需求（不能误触行跳转详情）→ 批量改状态 → 批量删除（验证部分失败保留未成功项）
+    const checkboxes = screen.getAllByRole("checkbox");
+    expect(checkboxes.length).toBeGreaterThanOrEqual(3); // 全选 + 2行
+    fireEvent.click(checkboxes[0]!); // 全选两行
+    expect(await screen.findByText("已选 2 项")).toBeInTheDocument();
+
+    await chooseArcoOption("批量修改处理状态", "分析中");
+    await waitFor(() => expect(batchCalls.some((c) => c.path === "/api/requirements/batch-work-status")).toBe(true));
+    expect(await screen.findByText(/已将选中的 2 条需求状态更新为「分析中」/)).toBeInTheDocument();
+
+    // 重新勾选全选并触发批量移入回收站（模拟 1 成功 1 失败），展示重复 vs 回收站引导与「前往回收站」跳转按钮。
+    fireEvent.click(screen.getAllByRole("checkbox")[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "批量移入回收站" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/重复处理/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认移入回收站" }));
+    expect(await screen.findByText(/已移入回收站 1 条，1 条失败/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "前往回收站" })).toBeInTheDocument();
+    expect(screen.queryByText("第一条需求：骑行数据导出")).not.toBeInTheDocument();
+    expect(screen.getByText("第二条需求：蓝牙传感器断开提醒")).toBeInTheDocument();
   });
 });

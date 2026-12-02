@@ -8,7 +8,7 @@ import { RICE_CONFIG_VERSION, RICE_EFFORT_UNIT, RICE_IMPACT_LEVELS, RICE_REACH_U
 import type { AuditEventRepository, AnalysisRunRepository, PipelineJobRepository, SourceConfigRepository, SyncBatchRepository, SyncItemRepository, PersonMappingRepository, RequirementQueryRepository, BasePushRunRepository, ModuleDictionaryRepository, PriorityRuleRepository, SourceSnapshotRepository, TeamDirectoryRepository, RequirementScoringRepository, RequirementAssessmentRepository, RequirementPrdPromptRepository } from "../application/repositories.js";
 import type { PersonMappingRecord, AnalysisRunRecord, ModuleDictionaryVersionRecord, PriorityRuleVersionRecord, RequirementRecord, RequirementAssessmentRecord, RequirementPrdPromptRecord, SourceConfigRecord, SourceExecutorBinding, SourcePool, SyncBatchRecord, PipelineJobRecord } from "../domain/persistence.js";
 import type { TeamPersonRecord } from "../domain/team-directory.js";
-import { AnalysisContextUpdateSchema, AuditListQuerySchema, CollaboratorsUpdateSchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, OverviewMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema, WorkStatusUpdateSchema } from "../contracts/pipeline.js";
+import { AnalysisContextUpdateSchema, AuditListQuerySchema, BatchOwnerUpdateSchema, BatchRequirementIdsSchema, BatchWorkStatusUpdateSchema, CollaboratorsUpdateSchema, GateConfirmSchema, OpsJobsQuerySchema, OpsMetricsQuerySchema, OverviewMetricsQuerySchema, RequirementExportQuerySchema, ClearDuplicateDecisionSchema, DuplicateDecisionSchema, PriorityOverrideUpdateSchema, RetryAnalysisRequestSchema, KanoEvidenceImportSchema, KanoRunRequestSchema, AudienceUpdateSchema, BatchListQuerySchema, RiceDraftUpdateSchema, FeishuUserSearchQuerySchema, OwnerMappingUpdateSchema, RequirementIntakeEditSchema, RequirementIntakeSchema, RequirementListQuerySchema, RequirementAssessmentInputSchema, PrdPromptRequestSchema, SyncIdempotencyHeaderSchema, SyncRunRequestSchema, WorkStatusUpdateSchema } from "../contracts/pipeline.js";
 import { createHash, randomUUID } from "node:crypto";
 import { ApplyAiScoringSchema, ManualScoringUpdateSchema, SCORING_FORMULA_TEXT, SCORING_THRESHOLDS, computeUmcScore } from "../analysis/scoring.js";
 import { ManualTriageUpdateSchema, ManualV4ScoringUpdateSchema, TRIAGE_V4_DEFAULT_THRESHOLDS, TRIAGE_V4_FORMULA_TYPE, isV4ScoringInputs } from "../analysis/scoring-v4.js";
@@ -501,7 +501,7 @@ function requirementSearchDto(req: RequirementRecord) {
   return { ...requirementDto(req), source: typeof origin === "string" && origin ? { intakeOrigin: origin } : {} };
 }
 /** 0034：列表/我的需求的响应组装；并发按页内来源批量解析负责人姓名、池标签与 Base 深链。 */
-async function requirementListPayload(repositories: ApiRepositories, page: { items: RequirementRecord[]; nextCursor: string | null }, pool: SourcePool | "all") {
+async function requirementListPayload(repositories: ApiRepositories, page: { items: RequirementRecord[]; nextCursor: string | null; total?: number }, pool: SourcePool | "all") {
   const pageSourceIds = [...new Set(page.items.map((item) => item.sourceConfigId).filter((id): id is string => Boolean(id)))];
   // 负责人映射与来源池标签均为展示增强：并发拉取，任一失败降级为空，不让列表页整页报错。
   const [mappings, sourcesList] = await Promise.all([
@@ -542,10 +542,40 @@ async function requirementListPayload(repositories: ApiRepositories, page: { ite
       return { ...requirementSearchDto(item), baseRecordUrl: baseRecordUrl(item.baseRecordId, itemPool), ownerName: manualOwnerName(item) ?? mappedName, pool: itemPool };
     }),
     nextCursor: page.nextCursor,
+    ...(page.total === undefined ? {} : { total: page.total }),
   };
 }
 // 逐条人工负责人优先于 TB 执行人映射；两者都没有时为空。
 function manualOwnerName(req: RequirementRecord): string | null { return req.manualOwner?.name ?? null; }
+async function assignManualOwnerForRequirement(
+  repositories: ApiRepositories,
+  req: RequirementRecord,
+  owner: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; tbDisplayName?: string | null | undefined },
+  actorId: string,
+  now: string,
+): Promise<{ ok: true } | { ok: false; kind: "conflict" | "unavailable"; message: string }> {
+  if (!isIntakeComplete(req.pipeline.pull)) {
+    return { ok: false, kind: "conflict", message: "同步尚未完成，暂不可分配负责人。" };
+  }
+  const latestAnalysis = await repositories.analyses?.latest(req.id) ?? null;
+  const analysisVersion = latestAnalysis?.analysisVersion ?? 0;
+  const assignAuditEvent = { id: crypto.randomUUID(), actorId, eventType: "owner.manually_mapped", entityType: "requirement", result: "succeeded" as const, safeDetails: { reason: "per_requirement", sourceVersion: req.sourceVersion }, occurredAt: now };
+  try {
+    await repositories.requirements!.assignManualOwner(req.id, { feishuUserId: owner.feishuUserId, feishuIdType: owner.feishuIdType, name: owner.tbDisplayName ?? null, assignedBy: actorId, assignedAt: now }, assignAuditEvent);
+  } catch (cause) {
+    return (cause as Error)?.name === "InvalidTransitionError"
+      ? { ok: false, kind: "conflict", message: "当前状态冲突，无法变更负责人。" }
+      : { ok: false, kind: "unavailable", message: "保存负责人失败，请稍后重试。" };
+  }
+  const assigned = await repositories.requirements!.get(req.id);
+  const idempotencyKey = basePushIdempotencyKey(req.id, req.sourceVersion, analysisVersion, `owner:av${assigned?.manualOwner?.assignmentVersion ?? 0}:${owner.feishuUserId}:${owner.feishuIdType}`);
+  try {
+    await repositories.jobs.enqueue({ jobType: "base_push", dedupeKey: idempotencyKey, payload: { requirementId: req.id, sourceVersion: req.sourceVersion, analysisVersion, idempotencyKey, actorId }, availableAt: now });
+  } catch {
+    return { ok: false, kind: "unavailable", message: "推送入队失败，请稍后重试。" };
+  }
+  return { ok: true };
+}
 function dictionaryDto(d: ModuleDictionaryVersionRecord) { return { version: d.version, status: d.status, entries: d.entries, createdBy: d.createdBy, createdAt: d.createdAt, publishedAt: d.publishedAt }; }
 function priorityRuleDto(r: PriorityRuleVersionRecord) { return { id: r.id, version: r.version, status: r.status, rules: r.rules, validationEvidence: r.validationEvidence, createdBy: r.createdBy, createdAt: r.createdAt, publishedAt: r.publishedAt }; }
 async function actorFor(request: Request, dependencies: ApiDependencies) {
@@ -1366,6 +1396,8 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
     const query = Object.fromEntries(url.searchParams.entries());
     const parsed = RequirementListQuerySchema.safeParse(query); if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const workStatuses = parsed.data.workStatus !== undefined ? expandWorkStatusFilter(parsed.data.workStatus) : undefined;
+    if (parsed.data.workStatus !== undefined && !workStatuses) return jsonError("VALIDATION_FAILED", "Invalid workStatus filter.");
     // 回收站只看本人删除的记录，统一走列表接口 deleted=true；这里拒绝混用，避免两种口径叠加。
     if (parsed.data.deleted === true) return jsonError("VALIDATION_FAILED", "回收站请使用 /api/requirements?deleted=true。");
     // 负责人列存飞书 user_id，平台 userId 不能直接比较；解析不到时返回空列表并标记，前端显示可解释的空态。
@@ -1378,7 +1410,7 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
       ...(parsed.data.q === undefined ? {} : { q: parsed.data.q }), ...(parsed.data.executorName === undefined ? {} : { executorName: parsed.data.executorName }),
       ...(parsed.data.pullState === undefined ? {} : { pullState: parsed.data.pullState }), ...(parsed.data.analysisState === undefined ? {} : { analysisState: parsed.data.analysisState }),
       ...(parsed.data.ownerState === undefined ? {} : { ownerState: parsed.data.ownerState }), ...(parsed.data.pushState === undefined ? {} : { pushState: parsed.data.pushState }),
-      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }),
+      ...(parsed.data.processingState === undefined ? {} : { processingState: parsed.data.processingState }), ...(workStatuses ? { workStatuses } : {}), ...(parsed.data.priority === undefined ? {} : { priority: parsed.data.priority }),
       ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }), ...(parsed.data.sort === undefined ? {} : { sort: parsed.data.sort }),
       ownerFeishuUserId: identity.feishuUserId!, deleted: false,
       pool: parsed.data.pool, limit: parsed.data.limit, ...(cursor === undefined ? {} : { cursor }),
@@ -1394,6 +1426,75 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     if (!identity.ok) return json({ identityResolved: false, product: 0, group: 0, total: 0, suppressed: 0 });
     try { return json({ identityResolved: true, ...(await repositories.requirements.mineCounts(identity.feishuUserId!)) }); }
     catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
+  }
+  // P1 批量操作：批量修改业务处理状态 / 批量指派负责人 / 批量移入回收站（单次上限 50 条，单条失败不阻断其余条目）。
+  if (method === "POST" && url.pathname === "/api/requirements/batch-work-status") {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.requirements?.updateWorkStatus) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const parsed = BatchWorkStatusUpdateSchema.safeParse(await readJson(request));
+    if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const uniqueIds = [...new Set(parsed.data.requirementIds)];
+    const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
+    const succeededIds: string[] = [];
+    const failedItems: Array<{ id: string; message: string }> = [];
+    for (const requirementId of uniqueIds) {
+      try {
+        const result = await repositories.requirements.updateWorkStatus({
+          requirementId,
+          workStatus: parsed.data.workStatus,
+          at: nowIso,
+          audit: { actorId: auth.actor.id, occurredAt: nowIso },
+        });
+        if (result.outcome === "updated") succeededIds.push(requirementId);
+        else failedItems.push({ id: requirementId, message: result.outcome === "deleted" ? "该需求已删除" : "需求不存在" });
+      } catch {
+        failedItems.push({ id: requirementId, message: "更新失败，请重试" });
+      }
+    }
+    return json({ totalRequested: uniqueIds.length, succeededIds, failedItems });
+  }
+  if (method === "POST" && url.pathname === "/api/requirements/batch-owner") {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.requirements || !repositories.jobs || !repositories.audit) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const parsed = BatchOwnerUpdateSchema.safeParse(await readJson(request));
+    if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const uniqueIds = [...new Set(parsed.data.requirementIds)];
+    const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
+    const succeededIds: string[] = [];
+    const failedItems: Array<{ id: string; message: string }> = [];
+    for (const requirementId of uniqueIds) {
+      try {
+        const req = await repositories.requirements.get(requirementId);
+        if (!req) { failedItems.push({ id: requirementId, message: "需求不存在" }); continue; }
+        if (req.deletedAt) { failedItems.push({ id: requirementId, message: "需求已删除，请先还原" }); continue; }
+        const res = await assignManualOwnerForRequirement(repositories, req, parsed.data, auth.actor.id, nowIso);
+        if ("kind" in res) failedItems.push({ id: requirementId, message: res.message });
+        else succeededIds.push(requirementId);
+      } catch {
+        failedItems.push({ id: requirementId, message: "指派负责人失败，请重试" });
+      }
+    }
+    return json({ totalRequested: uniqueIds.length, succeededIds, failedItems });
+  }
+  if (method === "POST" && url.pathname === "/api/requirements/batch-delete") {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.requirements?.markDeleted) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const parsed = BatchRequirementIdsSchema.safeParse(await readJson(request));
+    if (!parsed.success) return jsonError("VALIDATION_FAILED");
+    const uniqueIds = [...new Set(parsed.data.requirementIds)];
+    const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
+    const succeededIds: string[] = [];
+    const failedItems: Array<{ id: string; message: string }> = [];
+    for (const requirementId of uniqueIds) {
+      try {
+        const result = await repositories.requirements.markDeleted({ requirementId, deletedBy: auth.actor.id, at: nowIso, audit: { actorId: auth.actor.id, occurredAt: nowIso } });
+        if (result.outcome === "deleted" || result.outcome === "replayed") succeededIds.push(requirementId);
+        else failedItems.push({ id: requirementId, message: result.outcome === "forbidden" ? "该需求已被他人删除" : "需求不存在" });
+      } catch {
+        failedItems.push({ id: requirementId, message: "移入回收站失败，请重试" });
+      }
+    }
+    return json({ totalRequested: uniqueIds.length, succeededIds, failedItems });
   }
   // 5c-2：来源 Tab 计数。与列表默认范围一致（只统计 active），四种来源互斥；失败时前端隐藏计数，不影响列表。
   if (method === "GET" && url.pathname === "/api/requirements/source-counts") {
@@ -2158,18 +2259,8 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     }
     const body = OwnerMappingUpdateSchema.safeParse(await readJson(request)); if (!body.success) return jsonError("VALIDATION_FAILED");
     // 逐条负责人：只写需求本身，绝不改写 person_mappings（否则会改掉同 TB 执行人名下全部需求）；审计与状态同事务提交。
-    const assignAuditEvent = { id: crypto.randomUUID(), actorId: auth.actor.id, eventType: "owner.manually_mapped", entityType: "requirement", result: "succeeded" as const, safeDetails: { reason: "per_requirement", sourceVersion: req.sourceVersion }, occurredAt: now };
-    try {
-      await repositories.requirements.assignManualOwner(req.id, { feishuUserId: body.data.feishuUserId, feishuIdType: body.data.feishuIdType, name: body.data.tbDisplayName ?? null, assignedBy: auth.actor.id, assignedAt: now }, assignAuditEvent);
-    } catch (cause) {
-      return (cause as Error)?.name === "InvalidTransitionError" ? jsonError("CONFLICT") : jsonError("DEPENDENCY_UNAVAILABLE");
-    }
-    // 分配成功后再取新的 assignmentVersion：同一分配请求的 HTTP 重试命中同一 dedupe key，不会多入队。
-    const assigned = await repositories.requirements.get(req.id);
-    const idempotencyKey = basePushIdempotencyKey(req.id, req.sourceVersion, analysisVersion, `owner:av${assigned?.manualOwner?.assignmentVersion ?? 0}:${body.data.feishuUserId}:${body.data.feishuIdType}`);
-    try {
-      await repositories.jobs.enqueue({ jobType: "base_push", dedupeKey: idempotencyKey, payload: { requirementId: req.id, sourceVersion: req.sourceVersion, analysisVersion, idempotencyKey, actorId: auth.actor.id }, availableAt: now });
-    } catch { return jsonError("DEPENDENCY_UNAVAILABLE"); }
+    const assignedResult = await assignManualOwnerForRequirement(repositories, req, body.data, auth.actor.id, now);
+    if ("kind" in assignedResult) return assignedResult.kind === "conflict" ? jsonError("CONFLICT") : jsonError("DEPENDENCY_UNAVAILABLE");
     return json({ requirementId: req.id, ownerState: "manually_mapped", status: "queued" });
   }
   const collaboratorsMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/collaborators$/);

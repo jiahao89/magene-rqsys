@@ -863,6 +863,7 @@ paths:
         - $ref: '#/components/parameters/Pool'
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
         - { name: processingState, in: query, schema: { type: string, enum: [active, suppressed] } }
+        - { name: workStatus, in: query, schema: { type: string, minLength: 1, maxLength: 200 } }
         - { name: sort, in: query, schema: { type: string, enum: [created_desc, priority_asc] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: cursor, in: query, schema: { type: string } }
@@ -879,7 +880,89 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Requirement' }
                   nextCursor: { type: [string, 'null'] }
+                  total: { type: integer, minimum: 0 }
                   identityResolved: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/requirements/batch-work-status:
+    post:
+      summary: Batch update business workStatus for up to 50 requirements (P1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requirementIds, workStatus]
+              properties:
+                requirementIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+                workStatus:
+                  type: string
+                  enum: [pending_analysis, analyzing, deferred, analysis_done, in_development, dev_done, launched]
+      responses:
+        '200':
+          description: Batch mutation summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchMutationResult' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/requirements/batch-owner:
+    post:
+      summary: Batch assign per-requirement manual owner for up to 50 requirements (P1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requirementIds, feishuUserId, feishuIdType]
+              properties:
+                requirementIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+                feishuUserId: { type: string, minLength: 1 }
+                feishuIdType: { type: string, enum: [open_id, user_id, union_id] }
+                tbDisplayName: { type: [string, 'null'] }
+      responses:
+        '200':
+          description: Batch mutation summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchMutationResult' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/requirements/batch-delete:
+    post:
+      summary: Batch move up to 50 requirements to personal recycle bin (P1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requirementIds]
+              properties:
+                requirementIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Batch mutation summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchMutationResult' }
+        '400': { $ref: '#/components/responses/Validation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/requirements/mine/counts:
@@ -2587,3 +2670,19 @@ components:
         validationEvidence: { type: array, items: { type: object, additionalProperties: true } }
       required: [rules]
       additionalProperties: false
+    BatchMutationResult:
+      type: object
+      required: [totalRequested, succeededIds, failedItems]
+      properties:
+        totalRequested: { type: integer, minimum: 1 }
+        succeededIds:
+          type: array
+          items: { type: string, format: uuid }
+        failedItems:
+          type: array
+          items:
+            type: object
+            required: [id, message]
+            properties:
+              id: { type: string, format: uuid }
+              message: { type: string }

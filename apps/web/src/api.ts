@@ -941,9 +941,36 @@ export async function exportRequirementsCsv(params: { q?: string; executorName?:
   return { csv: await response.text(), truncated: response.headers.get("x-rq-truncated") === "true" };
 }
 
-export async function listRequirements(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null }> {
+export async function listRequirements(params: { q?: string; executorName?: string; pullState?: string; ownerState?: string; analysisState?: string; pushState?: string; processingState?: "active" | "suppressed"; workStatus?: string; priority?: "P0" | "P1" | "P2" | "P3"; source?: "teambition" | "web_manual" | "base_form" | "chat_paste"; sort?: "created_desc" | "priority_asc"; batchId?: string; since?: string; until?: string; pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }> {
   const { fetcher = fetch, q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor, signal } = params;
-  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null }>(`/api/requirements${buildSearch({ q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
+  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }>(`/api/requirements${buildSearch({ q, executorName, pullState, ownerState, analysisState, pushState, processingState, workStatus, priority, source, sort, batchId, since, until, pool, limit, cursor })}`, fetcher, signal);
+}
+
+/** P1：批量操作通用返回体；单条失败不阻断其余条目。 */
+export interface BatchMutationResult {
+  totalRequested: number;
+  succeededIds: string[];
+  failedItems: Array<{ id: string; message: string }>;
+}
+
+export async function batchUpdateWorkStatus(requirementIds: string[], workStatus: WorkStatus, fetcher: typeof fetch = fetch): Promise<BatchMutationResult> {
+  return postJson<BatchMutationResult>("/api/requirements/batch-work-status", { requirementIds, workStatus }, fetcher);
+}
+
+export async function batchAssignOwner(
+  requirementIds: string[],
+  input: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; tbDisplayName?: string },
+  fetcher: typeof fetch = fetch,
+): Promise<BatchMutationResult> {
+  const result = await postJson<BatchMutationResult>("/api/requirements/batch-owner", { requirementIds, ...input }, fetcher);
+  invalidateQueryCache(CACHE_KEYS.myRequirementCounts);
+  return result;
+}
+
+export async function batchDeleteRequirements(requirementIds: string[], fetcher: typeof fetch = fetch): Promise<BatchMutationResult> {
+  const result = await postJson<BatchMutationResult>("/api/requirements/batch-delete", { requirementIds }, fetcher);
+  invalidateQueryCache(CACHE_KEYS.myRequirementCounts);
+  return result;
 }
 
 /** PRD-40 (0038)：更新需求平台内 7 态业务处理状态；不触碰 Base/通知/模型。 */
@@ -993,15 +1020,15 @@ export async function getMyRequirementCounts(fetcher: typeof fetch = fetch, sign
 }
 
 /** 我的需求列表：服务端按当前登录身份解析负责人；pool 区分产品池/集团池。 */
-export async function listMyRequirements(params: { pool?: RequirementPool; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null }> {
+export async function listMyRequirements(params: { pool?: RequirementPool; workStatus?: string; limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }> {
   const { fetcher = fetch, signal, ...rest } = params;
-  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null }>(`/api/requirements/mine${buildSearch(rest)}`, fetcher, signal);
+  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }>(`/api/requirements/mine${buildSearch(rest)}`, fetcher, signal);
 }
 
 /** 回收站：只返回当前用户删除的项，按删除时间倒序。 */
-export async function listRecycleBinRequirements(params: { limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null }> {
+export async function listRecycleBinRequirements(params: { limit?: number; cursor?: string; fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }> {
   const { fetcher = fetch, limit, cursor, signal } = params;
-  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null }>(`/api/requirements${buildSearch({ deleted: "true", limit, cursor })}`, fetcher, signal);
+  return requestJson<{ items: RequirementSummary[]; nextCursor: string | null; total?: number }>(`/api/requirements${buildSearch({ deleted: "true", limit, cursor })}`, fetcher, signal);
 }
 
 export async function deleteRequirement(id: string, fetcher: typeof fetch = fetch): Promise<{ deletedAt?: string | null }> {

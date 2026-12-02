@@ -172,7 +172,8 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.getByRole("button", { name: "重试连接" })).toBeInTheDocument();
   });
 
-  it("opens the SOP page from the left menu and renders role checklists", async () => {
+  it("opens the HelpCenter SOP tab via legacy #sop fragment and renders role checklists", async () => {
+    window.history.replaceState(null, "", "/#sop");
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
@@ -181,9 +182,8 @@ describe("RQ-Sys local workbench", () => {
     });
 
     render(<App />);
-    fireEvent.click(await screen.findByRole("link", { name: "SOP 与培训" }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "SOP 与培训" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "帮助与文档" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 3, name: /30 分钟培训议程/ })).toBeInTheDocument();
     expect(screen.getByText(/PM Leader · 每日 \/ 每周 SOP/)).toBeInTheDocument();
     expect(window.location.hash).toBe("#sop");
@@ -331,8 +331,9 @@ describe("RQ-Sys local workbench", () => {
 
     fireEvent.click(await screen.findByRole("link", { name: "帮助" }));
 
-    expect(window.location.hash).toBe("#guide");
-    expect(await screen.findByRole("heading", { level: 1, name: "使用指南" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#help");
+    expect(await screen.findByRole("heading", { level: 1, name: "帮助与文档" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "使用指南" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens the responsive navigation as a dialog and closes it after selection", async () => {
@@ -626,16 +627,19 @@ describe("RQ-Sys local workbench", () => {
     expect(new URLSearchParams(window.location.search).get("owner")).toBe("王五");
   });
 
-  it("opens the ProductIntro page from the Settings sidebar group", async () => {
+  it("opens the HelpCenter page from the Settings sidebar group and switches to ProductIntro tab", async () => {
     fetchMock.mockImplementation(async (input) => {
       const path = typeof input === "string" ? input : new Request(input).url;
       if (path === "/api/health/ready") return Response.json({ status: "ready" });
       return Response.json({ items: [], nextCursor: null });
     });
     render(<App />);
-    fireEvent.click(await screen.findByRole("link", { name: "产品介绍" }));
-    expect(window.location.hash).toBe("#product-intro");
-    expect(await screen.findByRole("heading", { level: 1, name: "产品介绍" })).toBeInTheDocument();
+    // 侧栏收敛为单一「帮助与文档」入口，不再拆成多个独立文档菜单项。
+    expect(screen.queryByRole("link", { name: "SOP 与培训" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("link", { name: "帮助与文档" }));
+    expect(window.location.hash).toBe("#help");
+    expect(await screen.findByRole("heading", { level: 1, name: "帮助与文档" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("tab", { name: "产品介绍" }));
     expect(await screen.findByRole("heading", { name: "一、项目概况与工程规模" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "RQ-Sys 系统架构图" })).toBeInTheDocument();
   });

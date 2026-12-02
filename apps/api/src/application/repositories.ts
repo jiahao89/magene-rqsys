@@ -666,7 +666,7 @@ export interface RequirementQueryRepository {
     cursor?: RequirementSearchCursor;
     // 0034：回收站的 (deleted_at,id) 游标；和 cursor 互斥。
     deletedCursor?: DeletedRequirementSearchCursor;
-  }): Promise<{ items: RequirementRecord[]; nextCursor: string | null }>;
+  }): Promise<{ items: RequirementRecord[]; nextCursor: string | null; total?: number }>;
   /** 5c-2：来源 Tab 计数。范围与列表默认一致（processing_state='active'），四种来源互斥。 */
   sourceCounts?(pool?: SourcePool): Promise<{ teambition: number; web_manual: number; base_form: number; chat_paste: number; all: number }>;
   get(id: string): Promise<RequirementRecord | null>;

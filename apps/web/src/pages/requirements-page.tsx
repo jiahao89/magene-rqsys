@@ -1,15 +1,15 @@
 // 需求池、我的需求、回收站与需求详情页模块（按路由懒加载）。
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { AudienceEditor, BetaPanel, IntakeForm, ManualEditSection } from "../intake-form";
-import { Alert as ArcoAlert, Badge as ArcoBadge, Button as ArcoButton, Card as ArcoCard, Checkbox as ArcoCheckbox, Collapse, Descriptions as ArcoDescriptions, Divider as ArcoDivider, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Message as ArcoMessage, Modal as ArcoModal, Popover as ArcoPopover, Radio as ArcoRadio, Result as ArcoResult, Select as ArcoSelect, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tabs as ArcoTabs, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
+import { Alert as ArcoAlert, Badge as ArcoBadge, Button as ArcoButton, Card as ArcoCard, Checkbox as ArcoCheckbox, Collapse, Descriptions as ArcoDescriptions, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Menu as ArcoMenu, Message as ArcoMessage, Modal as ArcoModal, Popover as ArcoPopover, Radio as ArcoRadio, Result as ArcoResult, Select as ArcoSelect, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tabs as ArcoTabs, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
 import { ConfirmModal } from "../confirm-modal";
-import { ArrowLeft, CircleHelp, Download, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Download, Eye, MoreHorizontal, RefreshCw } from "lucide-react";
 import { normalizeWorkStatus, stateLabel, WORK_STATUS_OPTIONS, workStatusColor, workStatusLabel, type WorkStatus } from "../state-labels";
 import { RequirementDetailSkeleton, SkeletonBlock, SkeletonTableRows } from "../skeleton";
 import { readRequirementDeepLink } from "../deep-link";
 import { emptyRequirementListFilters, myRequirementsUrl, readMyRequirementsPool, readRequirementListFilters, recycleBinUrl, requirementFilterCount, requirementPoolUrl, type RequirementListFilters, type RequirementProcessingView } from "../requirements-url";
 import { formatDateTime, requirementDisplayId, requirementOwnerView, requirementSourceFacts, requirementSourceName, requirementTime, sortRequirementsForAttention } from "../requirement-view";
-import { ApiError, applyRequirementAiScore, clearOwner, createRequirementAssessment, deleteRequirement, exportRequirementsCsv, getMyRequirementCounts, getRequirement, getRequirementSourceCounts, isAbortError, listMyRequirements, listRecycleBinRequirements, listRequirementAssessments, listRequirements, listTeamPeople, pushRequirement, restoreRequirement, retryAnalysis, revokeDuplicateDecision, saveAnalysisContext, saveRequirementScore, saveRequirementTriage, setCollaborators, setDuplicateDecision, setOwner, setPriorityOverride, updateRequirementWorkStatus, type AnalysisVersionSummary, type AssessmentConfidence, type AssessmentVerdict, type DuplicateDecision, type MyRequirementCounts, type RequirementAssessment, type RequirementCollaborator, type RequirementDetail, type RequirementPool, type RequirementProcessingState, type RequirementResolution, type RequirementScoreVersion, type RequirementSourceCounts, type RequirementSummary, type ScoringInputs, type TeamPerson, type TriageScoringInputs } from "../api";
+import { ApiError, applyRequirementAiScore, batchAssignOwner, batchDeleteRequirements, batchUpdateWorkStatus, clearOwner, createRequirementAssessment, deleteRequirement, exportRequirementsCsv, getMyRequirementCounts, getRequirement, getRequirementSourceCounts, isAbortError, listMyRequirements, listRecycleBinRequirements, listRequirementAssessments, listRequirements, listTeamPeople, pushRequirement, restoreRequirement, retryAnalysis, revokeDuplicateDecision, saveAnalysisContext, saveRequirementScore, saveRequirementTriage, setCollaborators, setDuplicateDecision, setOwner, setPriorityOverride, updateRequirementWorkStatus, type AnalysisVersionSummary, type AssessmentConfidence, type AssessmentVerdict, type BatchMutationResult, type DuplicateDecision, type MyRequirementCounts, type RequirementAssessment, type RequirementCollaborator, type RequirementDetail, type RequirementPool, type RequirementProcessingState, type RequirementResolution, type RequirementScoreVersion, type RequirementSourceCounts, type RequirementSummary, type ScoringInputs, type TeamPerson, type TriageScoringInputs } from "../api";
 import { CACHE_KEYS, invalidateQueryCache } from "../cache";
 import { PrdPromptSection } from "../prd-prompt";
 import { safeHttpUrl } from "../safe-url";
@@ -24,6 +24,14 @@ const priorityFilterOptions = [["", "全部优先级"], ["P0", "P0"], ["P1", "P1
 const prioritySortOptions = [["", "默认排序"], ["priority_asc", "按优先级（P0 → P3）"]] as const;
 const analysisStateOptions = [["", "全部分析状态"], ["analyzed", "已分析"], ["failed_retryable", "待重试"], ["pending", "等待中"], ["running", "进行中"]] as const;
 const pullStateOptions = [["", "全部同步状态"], ["pending", "等待同步"], ["running", "同步中"], ["synced", "已同步"], ["failed", "同步失败"], ["collected", "已收录"]] as const;
+const MY_WORK_STATUS_SEGMENTS = [
+  { label: "全部", value: "" },
+  { label: "未结束", value: "pending_analysis,analyzing,analysis_done,in_development,dev_done" },
+  { label: "分析中", value: "analyzing_group" },
+  { label: "执行中", value: "executing_group" },
+  { label: "已结束", value: "launched,deferred" },
+] as const;
+
 const workStatusFilterOptions = [
   ["", "全部处理状态"],
   ["analyzing_group", "分析中需求（待分析+分析中）"],
@@ -222,6 +230,16 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const [initialDetailId] = useState(() => readRequirementDeepLink(window.location.search) ?? initialRequirementId?.trim() ?? null);
   const [rows, setRows] = useState<RequirementSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [listTotal, setListTotal] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchAssignOpen, setBatchAssignOpen] = useState(false);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewDetail, setPreviewDetail] = useState<RequirementDetail | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewReqVer = useRef(0);
   const [query, setQuery] = useState(initialFilters.title);
   const [executorName, setExecutorName] = useState(initialFilters.owner);
   const [people, setPeople] = useState<TeamPerson[]>([]);
@@ -247,7 +265,12 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const [intakeMode, setIntakeMode] = useState<"manual" | "chat" | null>(null);
   const [selected, setSelected] = useState<RequirementDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(Boolean(initialDetailId));
-  useEffect(() => { setIntakeMode(null); }, [scope, mine]);
+  useEffect(() => {
+    setIntakeMode(null);
+    setSelectedIds([]);
+    setPreviewId(null);
+    setPreviewDetail(null);
+  }, [scope, mine]);
   const detailRequestVersion = useRef(0);
   // 列表请求序号：筛选快速切换时丢弃过期响应，避免旧结果覆盖新筛选。
   const listRequestVersion = useRef(0);
@@ -263,6 +286,13 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const [detailError, setDetailError] = useState<string | null>(null);
   const [autoOpenOwnerPicker, setAutoOpenOwnerPicker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeAction, setNoticeAction] = useState<ReactNode>(null);
+  const openRecycleBinLink = useCallback(() => {
+    const target = recycleBinUrl(window.location.pathname || "/");
+    window.history.pushState(null, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, []);
+  const clearNotice = useCallback(() => { setNotice(null); setNoticeAction(null); }, []);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // PRD §4.13：单条删除的确认弹窗（回收站与列表共用同一实现）。
@@ -317,16 +347,18 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       // 分诊视图（priority_asc）按优先级排序且不分页：单页最多 100 条，避免游标与排序不一致。
       const priorityMode = !mine && filter.sort === "priority_asc";
       const page = mine
-        ? await listMyRequirements({ pool: scope, limit: 25, ...(nextCursor ? { cursor: nextCursor } : {}), signal: controller.signal })
+        ? await listMyRequirements({ pool: scope, ...(filter.workStatus ? { workStatus: filter.workStatus } : {}), limit: 25, ...(nextCursor ? { cursor: nextCursor } : {}), signal: controller.signal })
         : await listRequirements({ ...requirementListQuery(filter, scope), limit: priorityMode ? 100 : 25, ...(!priorityMode && nextCursor ? { cursor: nextCursor } : {}), signal: controller.signal });
       if (version !== listRequestVersion.current) return;
       setRows((prev) => nextCursor ? [...prev, ...page.items] : page.items);
+      if (!nextCursor) setSelectedIds([]);
+      setListTotal((prev) => typeof page.total === "number" ? page.total : (nextCursor ? prev : null));
       setCursor(page.nextCursor);
       setLoadState("ready");
     } catch (cause) {
       if (version !== listRequestVersion.current || isAbortError(cause)) return;
       // 首屏/筛选请求失败时不能继续展示上一批结果：否则用户会把旧行当成新筛选的结果。
-      if (!nextCursor) { setRows([]); setCursor(null); }
+      if (!nextCursor) { setRows([]); setCursor(null); setListTotal(null); setSelectedIds([]); }
       setLoadError(errorText(cause)); setLoadState("error");
     }
   }, [scope, mine]);
@@ -530,8 +562,10 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     try {
       await deleteRequirement(targetId);
       setRows((prev) => prev.filter((row) => row.id !== targetId));
+      setListTotal((prev) => prev === null ? null : Math.max(0, prev - 1));
       setDeleteTargetId(null);
       setNotice("已移入回收站");
+      setNoticeAction(<ArcoButton type="text" size="mini" htmlType="button" onClick={openRecycleBinLink}>前往回收站</ArcoButton>);
       if (detailId === targetId) closeDetail();
       onRequirementChanged?.();
       onRefresh();
@@ -581,10 +615,20 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     }
   };
 
+  const commitFilters = (next: RequirementListFilters) => {
+    setAppliedFilterCount(requirementFilterCount(next));
+    window.history.replaceState(null, "", requirementPoolUrl(window.location.pathname || "/", next, null, window.location.hash));
+    void load(next, null);
+  };
+
   const applyFilters = () => {
-    setAppliedFilterCount(activeFilterCount);
-    window.history.replaceState(null, "", requirementPoolUrl(window.location.pathname || "/", filters, null, window.location.hash));
-    void load(filters, null);
+    commitFilters(filters);
+  };
+
+  // 我的需求状态分段切换：立即重置游标并按业务状态重新拉取。
+  const applyMineWorkStatus = (value: string) => {
+    setWorkStatusFilter(value);
+    void load({ ...filters, workStatus: value }, null);
   };
 
   // 重复处理视图切换：立即生效、重置游标并重新拉取，不要求用户再点「筛选」。
@@ -658,6 +702,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     try {
       const updated = await updateRequirementWorkStatus(row.id, nextStatus);
       setRows((prev) => prev.map((item) => item.id === row.id ? { ...item, workStatus: updated.workStatus, workStatusUpdatedAt: updated.workStatusUpdatedAt } : item));
+      setNoticeAction(null);
       setNotice(`已更新状态为「${workStatusLabel(updated.workStatus)}」`);
       onRefresh();
     } catch (cause) {
@@ -673,14 +718,21 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     setQuickAssignBusy(true);
     setActionError(null);
     try {
-      const result = await setOwner(target.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
+      await setOwner(target.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
       setRows((prev) => prev.map((row) => row.id === target.id ? {
         ...row,
         ownerName: user.name,
         manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: new Date().toISOString() },
         pipeline: { ...row.pipeline, owner: "manually_mapped", push: "pending" },
       } : row));
+      setPreviewDetail((prev) => prev && prev.id === target.id ? {
+        ...prev,
+        ownerName: user.name,
+        manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: new Date().toISOString() },
+        pipeline: { ...prev.pipeline, owner: "manually_mapped", push: "pending" },
+      } : prev);
       setQuickAssignRow(null);
+      setNoticeAction(null);
       setNotice(`已指派负责人为 ${user.name}，并加入飞书推送队列`);
       onRequirementChanged?.();
       onRefresh();
@@ -690,6 +742,154 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       setQuickAssignBusy(false);
     }
   }, [quickAssignRow, onRefresh, onRequirementChanged]);
+
+  // P1 批量操作（单批按 50 条分块发送，单条失败不阻断其余条目）
+  const chunkIds = (ids: string[]) => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+    return chunks;
+  };
+  const aggregateBatchResults = (results: BatchMutationResult[]) => ({
+    succeededIds: results.flatMap((r) => r.succeededIds),
+    failedItems: results.flatMap((r) => r.failedItems),
+  });
+
+  const handleBatchWorkStatus = async (nextStatus: WorkStatus) => {
+    if (!selectedIds.length || batchBusy) return;
+    setBatchBusy(true); setActionError(null); clearNotice();
+    try {
+      const results: BatchMutationResult[] = [];
+      for (const batch of chunkIds(selectedIds)) {
+        results.push(await batchUpdateWorkStatus(batch, nextStatus));
+      }
+      const { succeededIds, failedItems } = aggregateBatchResults(results);
+      if (succeededIds.length > 0) {
+        const okSet = new Set(succeededIds);
+        const nowIso = new Date().toISOString();
+        setRows((prev) => prev.map((row) => okSet.has(row.id) ? { ...row, workStatus: nextStatus, workStatusUpdatedAt: nowIso } : row));
+        onRefresh();
+      }
+      if (failedItems.length > 0) {
+        setSelectedIds(failedItems.map((item) => item.id));
+        setNotice(`已更新 ${succeededIds.length} 条状态为「${workStatusLabel(nextStatus)}」，${failedItems.length} 条失败（${failedItems[0]?.message ?? "请检查状态"}）`);
+      } else {
+        setSelectedIds([]);
+        setNotice(`已将选中的 ${succeededIds.length} 条需求状态更新为「${workStatusLabel(nextStatus)}」`);
+      }
+    } catch (cause) {
+      setActionError(errorText(cause));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchAssignSelect = async (user: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; name: string }) => {
+    if (!selectedIds.length || batchBusy) return;
+    setBatchBusy(true); setActionError(null); clearNotice();
+    try {
+      const results: BatchMutationResult[] = [];
+      for (const batch of chunkIds(selectedIds)) {
+        results.push(await batchAssignOwner(batch, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name }));
+      }
+      const { succeededIds, failedItems } = aggregateBatchResults(results);
+      setBatchAssignOpen(false);
+      if (succeededIds.length > 0) {
+        const okSet = new Set(succeededIds);
+        const nowIso = new Date().toISOString();
+        setRows((prev) => prev.map((row) => okSet.has(row.id) ? {
+          ...row,
+          ownerName: user.name,
+          manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: nowIso },
+          pipeline: { ...row.pipeline, owner: "manually_mapped", push: "pending" },
+        } : row));
+        onRequirementChanged?.();
+        onRefresh();
+      }
+      if (failedItems.length > 0) {
+        setSelectedIds(failedItems.map((item) => item.id));
+        setNotice(`已指派 ${succeededIds.length} 条为 ${user.name}，${failedItems.length} 条失败（${failedItems[0]?.message ?? "请检查"}）`);
+      } else {
+        setSelectedIds([]);
+        setNotice(`已为选中的 ${succeededIds.length} 条需求指派负责人为 ${user.name}，并加入推送队列`);
+      }
+    } catch (cause) {
+      setActionError(errorText(cause));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchDeleteConfirm = async () => {
+    if (!selectedIds.length || batchBusy) return;
+    setBatchBusy(true); setActionError(null); clearNotice();
+    try {
+      const results: BatchMutationResult[] = [];
+      for (const batch of chunkIds(selectedIds)) {
+        results.push(await batchDeleteRequirements(batch));
+      }
+      const { succeededIds, failedItems } = aggregateBatchResults(results);
+      setBatchDeleteOpen(false);
+      if (succeededIds.length > 0) {
+        const okSet = new Set(succeededIds);
+        setRows((prev) => prev.filter((row) => !okSet.has(row.id)));
+        setListTotal((prev) => prev === null ? null : Math.max(0, prev - succeededIds.length));
+        if (previewId && okSet.has(previewId)) { setPreviewId(null); setPreviewDetail(null); }
+        setNoticeAction(<ArcoButton type="text" size="mini" htmlType="button" onClick={openRecycleBinLink}>前往回收站</ArcoButton>);
+        onRequirementChanged?.();
+        onRefresh();
+      }
+      if (failedItems.length > 0) {
+        setSelectedIds(failedItems.map((item) => item.id));
+        setNotice(`已移入回收站 ${succeededIds.length} 条，${failedItems.length} 条失败（${failedItems[0]?.message ?? "请检查"}）`);
+      } else {
+        setSelectedIds([]);
+        setNotice(`已将选中的 ${succeededIds.length} 条需求移入回收站`);
+      }
+    } catch (cause) {
+      setBatchDeleteOpen(false);
+      setActionError(errorText(cause));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  // P1 右侧快速预览抽屉：拉取单条详情以便展示完整描述与 AI 初筛定级，同时支持上一条/下一条切换。
+  const openPreview = useCallback(async (rowOrId: RequirementSummary | string) => {
+    const id = typeof rowOrId === "string" ? rowOrId : rowOrId.id;
+    const reqVersion = ++previewReqVer.current;
+    setPreviewId(id);
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const detail = await getRequirement(id);
+      if (reqVersion !== previewReqVer.current) return;
+      if (detail.pool && detail.pool !== scope) {
+        setPreviewDetail(null);
+        setPreviewError("需求池不匹配，请刷新列表。");
+        return;
+      }
+      setPreviewDetail(detail);
+    } catch (cause) {
+      if (reqVersion !== previewReqVer.current || isAbortError(cause)) return;
+      setPreviewError(errorText(cause));
+    } finally {
+      if (reqVersion === previewReqVer.current) setPreviewLoading(false);
+    }
+  }, [scope]);
+
+  const closePreview = useCallback(() => {
+    previewReqVer.current += 1;
+    setPreviewId(null);
+    setPreviewDetail(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  }, []);
+
+  const previewIndex = useMemo(
+    () => (previewId ? sortedRows.findIndex((item) => item.id === previewId) : -1),
+    [previewId, sortedRows],
+  );
+  const previewRowSummary = previewIndex >= 0 ? sortedRows[previewIndex]! : null;
 
   if (detailId) {
     // 跨池守卫的渲染层兜底：同一实例切池时 selected 仍指向上一个池的详情，但绝不渲染它。
@@ -780,13 +980,13 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         <div className="req-filter-bar">
           <div className="qtoolbar-main">
             <div className="qfield qfield-search">
-              <ArcoInput aria-label="搜索需求标题" placeholder="搜索需求标题或批次 ID…" value={query} onChange={(value: string) => setQuery(value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyFilters(); } }} />
+              <ArcoInput allowClear aria-label="搜索需求标题" placeholder="搜索需求标题或批次 ID…" value={query} onChange={(value: string) => { setQuery(value); if (value === "" && appliedFiltersRef.current.title) commitFilters({ ...filters, title: "" }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyFilters(); } }} />
             </div>
             <div className="qfield">
-              <ArcoSelect aria-label="TB负责人筛选" value={executorName} onChange={(value: string) => setExecutorName(value)} style={{ minWidth: 150 }} options={[{ label: "全部 TB 负责人", value: "" }, ...people.filter((person) => person.name).map((person) => ({ label: person.name!, value: person.name! }))]} />
+              <ArcoSelect aria-label="TB负责人筛选" value={executorName} onChange={(value: string) => { setExecutorName(value); commitFilters({ ...filters, owner: value }); }} style={{ minWidth: 150 }} options={[{ label: "全部负责人", value: "" }, ...people.filter((person) => person.name).map((person) => ({ label: person.name!, value: person.name! }))]} />
             </div>
             <div className="qfield">
-              <ArcoSelect aria-label="处理状态筛选" value={workStatusFilter} onChange={(value: string) => setWorkStatusFilter(value)} style={{ minWidth: 160 }} options={workStatusFilterOptions.map(([value, label]) => ({ label, value }))} />
+              <ArcoSelect aria-label="处理状态筛选" value={workStatusFilter} onChange={(value: string) => { setWorkStatusFilter(value); commitFilters({ ...filters, workStatus: value }); }} style={{ minWidth: 160 }} options={workStatusFilterOptions.map(([value, label]) => ({ label, value }))} />
             </div>
             {/* ARCO-05：更多筛选改为 Arco Popover，交由组件统一处理外部点击与 Escape 关闭。 */}
             <ArcoPopover
@@ -801,40 +1001,40 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
                 <div className="qmore-popover-body" id="requirement-more-filters">
                   <div className="qmore-field">
                     <span className="qmore-field-label">优先级</span>
-                    <ArcoSelect aria-label="优先级筛选" value={priorityFilter} onChange={(value: string) => setPriorityFilter(value)} options={priorityFilterOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="优先级筛选" value={priorityFilter} onChange={(value: string) => { setPriorityFilter(value); commitFilters({ ...filters, priority: value }); }} options={priorityFilterOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">排序方式</span>
-                    <ArcoSelect aria-label="排序方式" value={prioritySort} onChange={(value: string) => setPrioritySort(value)} options={prioritySortOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="排序方式" value={prioritySort} onChange={(value: string) => { setPrioritySort(value); commitFilters({ ...filters, sort: value }); }} options={prioritySortOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">同步状态</span>
-                    <ArcoSelect aria-label="同步状态筛选" value={pullState} onChange={(value: string) => setPullState(value)} options={pullStateOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="同步状态筛选" value={pullState} onChange={(value: string) => { setPullState(value); commitFilters({ ...filters, pull: value }); }} options={pullStateOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">负责人状态</span>
-                    <ArcoSelect aria-label="负责人筛选" value={ownerState} onChange={(value: string) => setOwnerState(value)} options={ownerStateOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="负责人筛选" value={ownerState} onChange={(value: string) => { setOwnerState(value); commitFilters({ ...filters, ownerState: value }); }} options={ownerStateOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">分析状态</span>
-                    <ArcoSelect aria-label="分析状态筛选" value={analysisState} onChange={(value: string) => setAnalysisState(value)} options={analysisStateOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="分析状态筛选" value={analysisState} onChange={(value: string) => { setAnalysisState(value); commitFilters({ ...filters, analysis: value }); }} options={analysisStateOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">推送状态</span>
-                    <ArcoSelect aria-label="推送状态筛选" value={pushState} onChange={(value: string) => setPushState(value)} options={pushStateOptions.map(([value, label]) => ({ label, value }))} />
+                    <ArcoSelect aria-label="推送状态筛选" value={pushState} onChange={(value: string) => { setPushState(value); commitFilters({ ...filters, push: value }); }} options={pushStateOptions.map(([value, label]) => ({ label, value }))} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">批次 ID</span>
-                    <ArcoInput aria-label="批次 ID 筛选" placeholder="输入批次 ID" value={batchId} onChange={(value: string) => setBatchId(value)} />
+                    <ArcoInput allowClear aria-label="批次 ID 筛选" placeholder="输入批次 ID" value={batchId} onChange={(value: string) => { setBatchId(value); if (value === "" && appliedFiltersRef.current.batchId) commitFilters({ ...filters, batchId: "" }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyFilters(); } }} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">开始时间</span>
                     {/* ARCO-04 豁免：datetime-local 依赖浏览器本地时区语义，保留原生控件。 */}
-                    <input className="rq-datetime-input" type="datetime-local" aria-label="最近同步开始时间" value={since} onChange={(e) => setSince(e.target.value)} />
+                    <input className="rq-datetime-input" type="datetime-local" aria-label="最近同步开始时间" value={since} onChange={(e) => { const value = e.target.value; setSince(value); commitFilters({ ...filters, from: value }); }} />
                   </div>
                   <div className="qmore-field">
                     <span className="qmore-field-label">结束时间</span>
-                    <input className="rq-datetime-input" type="datetime-local" aria-label="最近同步结束时间" value={until} onChange={(e) => setUntil(e.target.value)} />
+                    <input className="rq-datetime-input" type="datetime-local" aria-label="最近同步结束时间" value={until} onChange={(e) => { const value = e.target.value; setUntil(value); commitFilters({ ...filters, to: value }); }} />
                   </div>
                 </div>
               ) : null}
@@ -897,7 +1097,12 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         </div>
         <div className="list-summary" role="status" style={{ marginBottom: 12 }}>
           {exportNotice && <ArcoTypography.Text type="secondary" role="status">{exportNotice}</ArcoTypography.Text>}
-          <span className="list-summary-count">已加载 {sortedRows.length} 条{cursor ? "，还有更多" : ""}{activeFilterCount > 0 ? `（已应用 ${activeFilterCount} 个筛选）` : ""}</span>
+          <span className="list-summary-count">
+            {listTotal !== null
+              ? `已加载 ${sortedRows.length} / 共 ${listTotal} 条`
+              : `已加载 ${sortedRows.length} 条${cursor ? "，还有更多" : ""}`}
+            {activeFilterCount > 0 ? `（已应用 ${activeFilterCount} 个筛选）` : ""}
+          </span>
           <span className="list-summary-sort">{prioritySort === "priority_asc" ? "分诊视图：P0 → P3（最多 100 条）" : "待分配 → 推送失败 → 待推送 → 已推送"}</span>
           <ArcoTooltip content="三个状态互不影响：同步状态（是否已拉取最新原文）、AI 分析状态（是否已生成模块与优先级建议）、推送状态（是否已写入飞书多维表格）；分析失败不会阻止推送。">
             <span className="inline-help-icon" role="img" aria-label="处理状态说明"><CircleHelp size={14} /></span>
@@ -905,11 +1110,45 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         </div>
       </>
     )}
-    <StateBanner loadError={loadError ?? peopleError ?? actionError} notice={notice} onCloseNotice={() => setNotice(null)} onRetry={loadError ? () => void load(appliedFiltersRef.current, null) : undefined} />
+    <StateBanner loadError={loadError ?? peopleError ?? actionError} notice={notice} noticeAction={noticeAction} onCloseNotice={clearNotice} onRetry={loadError ? () => void load(appliedFiltersRef.current, null) : undefined} />
     {mine && (
-      <div className="list-summary" role="status" style={{ marginBottom: 12 }}>
-        <span className="list-summary-count">已加载 {sortedRows.length} 条{cursor ? "，还有更多" : ""}</span>
+      <div className="list-summary mine-list-summary" role="status" style={{ marginBottom: 12 }}>
+        <ArcoSpace size={12} align="center" wrap>
+          <ArcoRadio.Group
+            type="button"
+            size="small"
+            aria-label="我的需求状态筛选"
+            value={workStatusFilter}
+            onChange={(value: string) => applyMineWorkStatus(value)}
+            options={MY_WORK_STATUS_SEGMENTS.map((item) => ({ label: item.label, value: item.value }))}
+          />
+          <span className="list-summary-count">
+            {listTotal !== null
+              ? `已加载 ${sortedRows.length} / 共 ${listTotal} 条`
+              : `已加载 ${sortedRows.length} 条${cursor ? "，还有更多" : ""}`}
+          </span>
+        </ArcoSpace>
         <ArcoButton type="secondary" htmlType="button" size="small" onClick={refresh}><RefreshCw size={14} />刷新</ArcoButton>
+      </div>
+    )}
+    {selectedIds.length > 0 && (
+      <div className="req-batch-bar" role="region" aria-label="批量操作">
+        <ArcoSpace size={10} align="center" wrap>
+          <ArcoTag color="arcoblue">已选 {selectedIds.length} 项</ArcoTag>
+          <ArcoSelect
+            aria-label="批量修改处理状态"
+            placeholder="批量改状态"
+            size="small"
+            style={{ width: 150 }}
+            disabled={batchBusy}
+            value={undefined}
+            onChange={(value: string) => { if (value) void handleBatchWorkStatus(value as WorkStatus); }}
+            options={WORK_STATUS_OPTIONS.map((item) => ({ label: item.label, value: item.value }))}
+          />
+          <ArcoButton type="secondary" size="small" htmlType="button" disabled={batchBusy} onClick={() => setBatchAssignOpen(true)}>批量指派负责人</ArcoButton>
+          <ArcoButton type="outline" status="danger" size="small" htmlType="button" disabled={batchBusy} onClick={() => setBatchDeleteOpen(true)}>批量移入回收站</ArcoButton>
+          <ArcoButton type="text" size="small" htmlType="button" disabled={batchBusy} onClick={() => setSelectedIds([])}>取消选择</ArcoButton>
+        </ArcoSpace>
       </div>
     )}
     <div id="requirement-tab-panel" ref={panelHostRef} role="tabpanel" aria-label="需求列表">
@@ -919,8 +1158,11 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         showSource={!isGroup}
         showPool={mine}
         lastOpenedRowId={lastOpenedRowId}
+        selectedRowIds={selectedIds}
+        onSelectionChange={setSelectedIds}
         emptyState={mine ? { title: "暂无分配给你的需求", description: "负责人匹配或人工指派后会出现在这里。" } : undefined}
         onOpen={handleOpenRow}
+        onPreview={openPreview}
         onAssign={handleAssignRow}
         onDelete={handleDeleteRow}
         onChangeWorkStatus={handleChangeWorkStatus}
@@ -930,11 +1172,38 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     <ConfirmModal
       visible={deleteTargetId !== null}
       title="移入回收站？"
-      description="这条需求会从需求池隐藏，但不会被物理删除；可在回收站还原。飞书 Base 中的历史行会保留，不会删除或改动。"
+      description="这条需求会从需求池隐藏，但不会被物理删除；可在回收站还原。飞书 Base 中的历史行会保留，不会删除或改动。提示：如果是与已有需求重复的记录，建议前往详情「重复处理」判定重复，以保留关联提示。"
       okText="移入回收站"
       onOk={() => void confirmDelete()}
       onCancel={() => { if (!deleteBusy) setDeleteTargetId(null); }}
     />
+    <ConfirmModal
+      visible={batchDeleteOpen}
+      title={`批量移入回收站（${selectedIds.length} 条）？`}
+      description="选中的需求将从需求池隐藏但不会物理删除，可在本人回收站还原；飞书 Base 中的历史行会保留。提示：若为重复需求，建议前往详情「重复处理」判定重复以保留关联提示。"
+      okText="确认移入回收站"
+      onOk={() => void handleBatchDeleteConfirm()}
+      onCancel={() => { if (!batchBusy) setBatchDeleteOpen(false); }}
+    />
+    <ArcoModal
+      visible={batchAssignOpen}
+      title={`批量指派负责人（已选 ${selectedIds.length} 条）`}
+      footer={null}
+      unmountOnExit
+      maskClosable={!batchBusy}
+      onCancel={() => { if (!batchBusy) setBatchAssignOpen(false); }}
+    >
+      <div className="quick-assign-modal-body">
+        <p className="detail-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          选中负责人后，将为已勾选的 {selectedIds.length} 条需求分别保存人工负责人并加入飞书多维表格推送队列。
+        </p>
+        <FeishuUserPicker
+          disabled={batchBusy}
+          saveLabel="确认批量指派"
+          onMap={(user) => handleBatchAssignSelect(user)}
+        />
+      </div>
+    </ArcoModal>
     <ArcoModal
       visible={quickAssignRow !== null}
       title={quickAssignRow && requirementOwnerView(quickAssignRow).unassigned ? "指派负责人并推送飞书" : "修改负责人并推送飞书"}
@@ -958,6 +1227,120 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         </div>
       )}
     </ArcoModal>
+    <ArcoDrawer
+      visible={previewId !== null}
+      width="min(680px, 92vw)"
+      unmountOnExit
+      footer={null}
+      onCancel={closePreview}
+      title={
+        <div className="req-preview-header">
+          <ArcoSpace size={8} align="center" wrap>
+            <span>快速预览</span>
+            {previewRowSummary && <span className="mono-cell">{requirementDisplayId(previewRowSummary)}</span>}
+          </ArcoSpace>
+          <ArcoSpace size={6} align="center">
+            <ArcoButton
+              type="secondary"
+              size="mini"
+              htmlType="button"
+              disabled={previewIndex <= 0}
+              onClick={() => { if (previewIndex > 0) void openPreview(sortedRows[previewIndex - 1]!); }}
+            >
+              <ChevronLeft size={13} />上一条
+            </ArcoButton>
+            <ArcoButton
+              type="secondary"
+              size="mini"
+              htmlType="button"
+              disabled={previewIndex < 0 || previewIndex >= sortedRows.length - 1}
+              onClick={() => { if (previewIndex >= 0 && previewIndex < sortedRows.length - 1) void openPreview(sortedRows[previewIndex + 1]!); }}
+            >
+              下一条<ChevronRight size={13} />
+            </ArcoButton>
+            {previewId && (
+              <ArcoButton
+                type="primary"
+                size="mini"
+                htmlType="button"
+                onClick={() => {
+                  const target = previewId;
+                  closePreview();
+                  void open(target, { push: true });
+                }}
+              >
+                全屏打开详情
+              </ArcoButton>
+            )}
+          </ArcoSpace>
+        </div>
+      }
+    >
+      {previewId && (
+        <div className="req-preview-drawer-body">
+          {previewLoading && !previewDetail ? (
+            <RequirementDetailSkeleton />
+          ) : null}
+          {previewError ? <ArcoAlert type="error" showIcon content={previewError} /> : null}
+          {(previewDetail ?? previewRowSummary) ? (() => {
+            const activeItem = previewDetail ?? previewRowSummary!;
+            const facts = previewDetail ? requirementSourceFacts(previewDetail) : null;
+            const ownerView = requirementOwnerView(activeItem);
+            const activeWorkStatus = normalizeWorkStatus(activeItem.workStatus);
+            const structured = (previewDetail?.analysis ?? {}) as AnalysisStructured;
+            const missingInputs = analysisStrings(structured.missing_inputs);
+            return (
+              <div className="req-preview-stack">
+                <div className="req-preview-title-block">
+                  <h3 style={{ margin: "0 0 8px" }}>{activeItem.title}</h3>
+                  <ArcoSpace size={8} align="center" wrap className="req-preview-meta-row">
+                    <ArcoSelect
+                      aria-label="预览中修改处理状态"
+                      size="small"
+                      style={{ width: 132 }}
+                      value={activeWorkStatus}
+                      onChange={(nextStatus: string) => void handleChangeWorkStatus(previewRowSummary ?? activeItem, nextStatus as WorkStatus).then(() => {
+                        setPreviewDetail((prev) => prev ? { ...prev, workStatus: nextStatus as WorkStatus } : prev);
+                      })}
+                      options={WORK_STATUS_OPTIONS.map((item) => ({ label: item.label, value: item.value }))}
+                    />
+                    <OwnerBadge owner={ownerView} />
+                    <ArcoButton
+                      type="text"
+                      size="small"
+                      htmlType="button"
+                      onClick={() => setQuickAssignRow(previewRowSummary ?? activeItem)}
+                    >
+                      {ownerView.unassigned ? "指派负责人" : "修改负责人"}
+                    </ArcoButton>
+                  </ArcoSpace>
+                </div>
+                <ArcoCard size="small" className="rq-subcard" title="需求原文">
+                  {facts?.description
+                    ? <p className="req-description is-expanded" style={{ margin: 0 }}>{facts.description}</p>
+                    : <span className="req-empty-value">{previewLoading ? "加载描述中…" : "暂无需求描述"}</span>}
+                </ArcoCard>
+                {previewDetail && (
+                  <PragmaticTriageCard
+                    detail={previewDetail}
+                    missingInputs={missingInputs}
+                    onSaved={() => {
+                      void openPreview(previewDetail.id);
+                      refresh();
+                    }}
+                    onOpenLegacy={() => {
+                      const target = previewDetail.id;
+                      closePreview();
+                      void open(target, { push: true });
+                    }}
+                  />
+                )}
+              </div>
+            );
+          })() : null}
+        </div>
+      )}
+    </ArcoDrawer>
   </ArcoCard>;
 }
 
@@ -1031,6 +1414,7 @@ export function RecycleBinPanel({ onRefresh }: { onRefresh: () => void }) {
   const [initialDetailId] = useState<string | null>(() => readRequirementDeepLink(window.location.search));
   const [rows, setRows] = useState<RequirementSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [listTotal, setListTotal] = useState<number | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1056,11 +1440,12 @@ export function RecycleBinPanel({ onRefresh }: { onRefresh: () => void }) {
       const page = await listRecycleBinRequirements({ limit: 25, ...(nextCursor ? { cursor: nextCursor } : {}), signal: controller.signal });
       if (version !== listRequestVersion.current) return;
       setRows((prev) => nextCursor ? [...prev, ...page.items] : page.items);
+      setListTotal((prev) => typeof page.total === "number" ? page.total : (nextCursor ? prev : null));
       setCursor(page.nextCursor);
       setLoadState("ready");
     } catch (cause) {
       if (version !== listRequestVersion.current || isAbortError(cause)) return;
-      if (!nextCursor) setRows([]);
+      if (!nextCursor) { setRows([]); setListTotal(null); }
       setLoadError(errorText(cause));
       setLoadState("error");
     }
@@ -1202,7 +1587,11 @@ export function RecycleBinPanel({ onRefresh }: { onRefresh: () => void }) {
   return <ArcoCard bordered={false} className="rq-card requirements-panel recycle-bin-panel">
     <StateBanner loadError={loadError ?? actionError} notice={notice} onCloseNotice={() => setNotice(null)} onRetry={loadError ? () => void load(null) : undefined} />
     <div className="list-summary" role="status" style={{ marginBottom: 12 }}>
-      <span className="list-summary-count">已加载 {rows.length} 条{cursor ? "，还有更多" : ""}</span>
+      <span className="list-summary-count">
+        {listTotal !== null
+          ? `已加载 ${rows.length} / 共 ${listTotal} 条`
+          : `已加载 ${rows.length} 条${cursor ? "，还有更多" : ""}`}
+      </span>
       <span className="list-summary-sort">只显示你删除的需求；不做物理删除，可随时还原。</span>
     </div>
     {loadState === "loading" && !rows.length
@@ -2592,6 +2981,98 @@ function SimilarRequirementSection({ requirementId, title }: { requirementId: st
   </ArcoCard>;
 }
 
+function DetailMoreActions({
+  busy,
+  analysisActionLabel,
+  analysisRetryable,
+  analysisDisabledReason,
+  onRetryAnalysis,
+  pushRetryable,
+  pushDisabledReason,
+  onRetryPush,
+  canDelete,
+  onDelete,
+}: {
+  busy: boolean;
+  analysisActionLabel: string;
+  analysisRetryable: boolean;
+  analysisDisabledReason: string;
+  onRetryAnalysis: () => void;
+  pushRetryable: boolean;
+  pushDisabledReason: string;
+  onRetryPush: () => void;
+  canDelete: boolean;
+  onDelete?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      const timer = window.setTimeout(() => {
+        document.querySelector<HTMLElement>(".detail-more-menu .arco-dropdown-menu-item:not(.arco-dropdown-menu-item-disabled)")?.focus();
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (wasOpen.current) {
+      wasOpen.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open]);
+
+  return (
+    <ArcoDropdown
+      position="br"
+      trigger="click"
+      popupVisible={open}
+      onVisibleChange={setOpen}
+      triggerProps={{ escToClose: true }}
+      droplist={
+        <ArcoMenu
+          className="detail-more-menu"
+          onClickMenuItem={(key: string) => {
+            setOpen(false);
+            if (key === "retry-analysis" && !busy && analysisRetryable) onRetryAnalysis();
+            else if (key === "retry-push" && !busy && pushRetryable) onRetryPush();
+            else if (key === "delete" && canDelete && onDelete) onDelete();
+          }}
+        >
+          <ArcoMenu.Item key="retry-analysis" disabled={busy || !analysisRetryable}>
+            <span title={analysisRetryable ? "重新提交 AI 分析（会消耗一次模型调用）" : analysisDisabledReason}>
+              {analysisActionLabel}（会消耗一次模型调用）
+            </span>
+          </ArcoMenu.Item>
+          <ArcoMenu.Item key="retry-push" disabled={busy || !pushRetryable}>
+            <span title={pushRetryable ? "重新提交 Base 推送" : pushDisabledReason}>重试 Base 推送</span>
+          </ArcoMenu.Item>
+          {canDelete && onDelete ? (
+            <ArcoMenu.Item key="delete" className="rq-menu-danger">
+              <span>移入回收站</span>
+            </ArcoMenu.Item>
+          ) : null}
+        </ArcoMenu>
+      }
+    >
+      <ArcoButton ref={triggerRef} type="secondary" size="small" htmlType="button" aria-haspopup="menu" aria-expanded={open}>
+        <MoreHorizontal size={14} />更多操作
+      </ArcoButton>
+    </ArcoDropdown>
+  );
+}
+
 function RequirementDetailPage({ detail, detailId, loading, error, notice, busy, autoOpenOwnerPicker, onCloseNotice, onBack, onRefresh, onAct, onSaved, onDelete, canDelete = false, onRestore, canRestore = false, restoreBusy = false }: {
   detail: RequirementDetail | null;
   detailId: string;
@@ -2954,15 +3435,19 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
         <div role="group" aria-label="需求操作">
           <ArcoSpace size={8} wrap>
             <ArcoButton htmlType="button" aria-expanded={ownerPickerOpen} aria-controls={ownerEditorId} onClick={() => setOwnerPickerOpen((open) => !open)} disabled={busy || suppressed} type="primary" size="small">{suppressed ? "分配 / 变更负责人（已排除）" : "分配 / 变更负责人"}</ArcoButton>
-            <ArcoTooltip content={analysisRetryable ? "重新提交 AI 分析（会消耗一次模型调用）" : analysisDisabledReason}>
-              <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => void onAct(async () => { await retryAnalysis(detail.id); return "AI 分析重试已入队"; }, detail.id)} disabled={busy || !analysisRetryable} title={analysisRetryable ? "重新提交 AI 分析（会消耗一次模型调用）" : analysisDisabledReason}>{analysisActionLabel}</ArcoButton>
-            </ArcoTooltip>
-            <span className="subtle-text">会消耗一次模型调用</span>
-            <ArcoTooltip content={pushRetryable ? "重新提交 Base 推送" : pushDisabledReason}>
-              <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => void onAct(async () => { const result = await pushRequirement(detail.id); return result.status === "queued" ? "Base 推送重试已入队" : `推送状态：${result.status}`; }, detail.id)} disabled={busy || !pushRetryable} title={pushRetryable ? "重新提交 Base 推送" : pushDisabledReason}>重试 Base 推送</ArcoButton>
-            </ArcoTooltip>
-            {canDelete && onDelete ? <ArcoButton type="outline" htmlType="button" size="small" status="danger" onClick={onDelete}>移入回收站</ArcoButton> : null}
             <ArcoButton htmlType="button" onClick={onRefresh} disabled={busy} type="secondary" size="small"><RefreshCw size={14} />刷新</ArcoButton>
+            <DetailMoreActions
+              busy={busy}
+              analysisActionLabel={analysisActionLabel}
+              analysisRetryable={analysisRetryable}
+              analysisDisabledReason={analysisDisabledReason}
+              onRetryAnalysis={() => void onAct(async () => { await retryAnalysis(detail.id); return "AI 分析重试已入队"; }, detail.id)}
+              pushRetryable={pushRetryable}
+              pushDisabledReason={pushDisabledReason}
+              onRetryPush={() => void onAct(async () => { const result = await pushRequirement(detail.id); return result.status === "queued" ? "Base 推送重试已入队" : `推送状态：${result.status}`; }, detail.id)}
+              canDelete={canDelete}
+              onDelete={onDelete}
+            />
           </ArcoSpace>
         </div>
       </div>
@@ -3023,77 +3508,92 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
     <div className="req-detail-tabs-shell">
       <AccessibleTabs label="需求详情分区" activeTab={detailTab} onChange={setDetailTab} destroyOnHide={false} lazyload={false}>
         <ArcoTabs.TabPane key="overview" title="核心信息与定级">
-          <div className="req-detail-tab-stack">
-            <PragmaticTriageCard
-              detail={detail}
-              missingInputs={missingInputs}
-              onSaved={() => onSaved(detail.id)}
-              onOpenLegacy={() => {
-                setDetailTab("advanced");
-                window.setTimeout(() => scrollToSection("req-scoring-heading"), 50);
-              }}
-            />
+          <div className="req-overview-grid">
+            <div className="req-overview-main">
+              <ArcoCard
+                className="rq-card req-section"
+                aria-labelledby="req-l1-heading"
+                title={<h3 id="req-l1-heading" className="rq-section-heading">需求信息</h3>}
+                extra={<ArcoTag>{sourceInfo?.note ?? "来自 Teambition"}</ArcoTag>}
+              >
+                <div className="req-field">
+                  <TbFieldLabel kind={sourceKind}>标题</TbFieldLabel>
+                  <p className="req-l1-title">{detail.title}</p>
+                </div>
+                <div className="req-field req-description-field">
+                  <TbFieldLabel kind={sourceKind}>描述</TbFieldLabel>
+                  {facts.description ? <>
+                    <p className={`req-description${descriptionExpanded ? " is-expanded" : ""}`}>{facts.description}</p>
+                    {facts.description.length > 140 && <ArcoButton type="text" size="small" htmlType="button" onClick={() => setDescriptionExpanded((expanded) => !expanded)}>{descriptionExpanded ? "收起描述" : "展开全部"}</ArcoButton>}
+                  </> : <span className="req-empty-value" title="Teambition 未提供该字段">—</span>}
+                </div>
+                {(isTbSource || facts.proposerName) ? (
+                  <ArcoDescriptions
+                    size="small"
+                    column={{ xs: 1, sm: 2, md: 3 }}
+                    style={{ marginTop: 12 }}
+                    data={[
+                      { label: <TbFieldLabel kind={sourceKind}>提出人</TbFieldLabel>, value: <SourceValue value={facts.proposerName} /> },
+                      ...(isTbSource ? [
+                        { label: <TbFieldLabel kind={sourceKind}>执行人</TbFieldLabel>, value: <SourceValue value={facts.executorName} /> },
+                        { label: <TbFieldLabel kind={sourceKind}>状态</TbFieldLabel>, value: <SourceValue value={facts.tbStatus} emptyHint="Teambition 未提供该字段；工作台不推断状态名称" /> },
+                        { label: <TbFieldLabel kind={sourceKind}>链接</TbFieldLabel>, value: <SourceValue value={facts.tbUrl} href emptyHint="Teambition 未提供该字段" /> },
+                        { label: <TbFieldLabel kind={sourceKind}>创建时间</TbFieldLabel>, value: <SourceValue value={sourceCreatedAt} emptyHint="Teambition 未提供该字段" /> },
+                        { label: <TbFieldLabel kind={sourceKind}>更新时间</TbFieldLabel>, value: <SourceValue value={updatedAt ?? facts.updatedAt} emptyHint="Teambition 未提供该字段" /> },
+                      ] : []),
+                    ]}
+                  />
+                ) : null}
+                {(detail.intakeModule || detail.productModel || detail.requirementType || detail.constraintNotes || detail.supplementUrl) ? (
+                  <ArcoDescriptions
+                    size="small"
+                    column={{ xs: 1, sm: 2 }}
+                    style={{ marginTop: 12 }}
+                    title="录入上下文"
+                    data={[
+                      ...(detail.intakeModule ? [{ label: "模块（录入）", value: detail.intakeModule }] : []),
+                      ...(detail.productModel ? [{ label: "产品/型号", value: detail.productModel }] : []),
+                      ...(detail.requirementType ? [{ label: "需求类型（录入）", value: detail.requirementType }] : []),
+                      ...(detail.constraintNotes ? [{ label: "边界/限制", value: detail.constraintNotes }] : []),
+                      ...(detail.supplementUrl ? [{ label: "来源链接", value: safeHttpUrl(detail.supplementUrl) ? <a href={safeHttpUrl(detail.supplementUrl)!} target="_blank" rel="noreferrer">{detail.supplementUrl}</a> : detail.supplementUrl }] : []),
+                    ]}
+                  />
+                ) : null}
+                <ManualEditSection detail={detail} onSaved={() => onSaved(detail.id)} />
+              </ArcoCard>
 
-            <SimilarRequirementsStrip data={detail.similarRequirements} />
-            {baseFormSimilarBlock}
+              {showDuplicateInline && duplicateBlock}
+              <SimilarRequirementsStrip data={detail.similarRequirements} />
+              {baseFormSimilarBlock}
+            </div>
 
-            {showDuplicateInline && duplicateBlock}
-
-            <ArcoCard
-              className="rq-card req-section"
-              aria-labelledby="req-l1-heading"
-              title={<h3 id="req-l1-heading" className="rq-section-heading">需求信息</h3>}
-              extra={<ArcoTag>{sourceInfo?.note ?? "来自 Teambition"}</ArcoTag>}
-            >
-              <div className="req-field">
-                <TbFieldLabel kind={sourceKind}>标题</TbFieldLabel>
-                <p className="req-l1-title">{detail.title}</p>
-              </div>
-              <div className="req-field req-description-field">
-                <TbFieldLabel kind={sourceKind}>描述</TbFieldLabel>
-                {facts.description ? <>
-                  <p className={`req-description${descriptionExpanded ? " is-expanded" : ""}`}>{facts.description}</p>
-                  {facts.description.length > 140 && <ArcoButton type="text" size="small" htmlType="button" onClick={() => setDescriptionExpanded((expanded) => !expanded)}>{descriptionExpanded ? "收起描述" : "展开全部"}</ArcoButton>}
-                </> : <span className="req-empty-value" title="Teambition 未提供该字段">—</span>}
-              </div>
-              {(isTbSource || facts.proposerName) ? (
-                <ArcoDescriptions
-                  size="small"
-                  column={{ xs: 1, sm: 2, md: 3 }}
-                  style={{ marginTop: 12 }}
-                  data={[
-                    { label: <TbFieldLabel kind={sourceKind}>提出人</TbFieldLabel>, value: <SourceValue value={facts.proposerName} /> },
-                    ...(isTbSource ? [
-                      { label: <TbFieldLabel kind={sourceKind}>执行人</TbFieldLabel>, value: <SourceValue value={facts.executorName} /> },
-                      { label: <TbFieldLabel kind={sourceKind}>状态</TbFieldLabel>, value: <SourceValue value={facts.tbStatus} emptyHint="Teambition 未提供该字段；工作台不推断状态名称" /> },
-                      { label: <TbFieldLabel kind={sourceKind}>链接</TbFieldLabel>, value: <SourceValue value={facts.tbUrl} href emptyHint="Teambition 未提供该字段" /> },
-                      { label: <TbFieldLabel kind={sourceKind}>创建时间</TbFieldLabel>, value: <SourceValue value={sourceCreatedAt} emptyHint="Teambition 未提供该字段" /> },
-                      { label: <TbFieldLabel kind={sourceKind}>更新时间</TbFieldLabel>, value: <SourceValue value={updatedAt ?? facts.updatedAt} emptyHint="Teambition 未提供该字段" /> },
-                    ] : []),
-                  ]}
-                />
-              ) : null}
-              {(detail.intakeModule || detail.productModel || detail.requirementType || detail.constraintNotes || detail.supplementUrl) ? (
-                <ArcoDescriptions
-                  size="small"
-                  column={{ xs: 1, sm: 2 }}
-                  style={{ marginTop: 12 }}
-                  title="录入上下文"
-                  data={[
-                    ...(detail.intakeModule ? [{ label: "模块（录入）", value: detail.intakeModule }] : []),
-                    ...(detail.productModel ? [{ label: "产品/型号", value: detail.productModel }] : []),
-                    ...(detail.requirementType ? [{ label: "需求类型（录入）", value: detail.requirementType }] : []),
-                    ...(detail.constraintNotes ? [{ label: "边界/限制", value: detail.constraintNotes }] : []),
-                    ...(detail.supplementUrl ? [{ label: "来源链接", value: safeHttpUrl(detail.supplementUrl) ? <a href={safeHttpUrl(detail.supplementUrl)!} target="_blank" rel="noreferrer">{detail.supplementUrl}</a> : detail.supplementUrl }] : []),
-                  ]}
-                />
-              ) : null}
-              <ManualEditSection detail={detail} onSaved={() => onSaved(detail.id)} />
-            </ArcoCard>
+            <div className="req-overview-side">
+              <PragmaticTriageCard
+                detail={detail}
+                missingInputs={missingInputs}
+                onSaved={() => onSaved(detail.id)}
+                onOpenLegacy={() => {
+                  setDetailTab("advanced");
+                  window.setTimeout(() => scrollToSection("req-scoring-heading"), 50);
+                }}
+              />
+            </div>
           </div>
         </ArcoTabs.TabPane>
 
-        <ArcoTabs.TabPane key="assessment" title="需求评估与 PRD">
+        <ArcoTabs.TabPane
+          key="assessment"
+          title={
+            <ArcoSpace size={4} align="center">
+              <span>需求评估与 PRD</span>
+              {sharedAssessments.loaded && sharedAssessments.items.length > 0 ? (
+                <ArcoTag size="small" color="arcoblue" className="req-tab-count" aria-hidden="true">
+                  {sharedAssessments.items.length}
+                </ArcoTag>
+              ) : null}
+            </ArcoSpace>
+          }
+        >
           <div className="req-detail-tab-stack">
             <RequirementAssessmentSection requirementId={detail.id} onAssessmentsChange={setSharedAssessments} />
             <PrdPromptSection
@@ -3224,13 +3724,13 @@ function requirementSourceInfo(row: { sourceType?: string | null; sourceChannel?
 }
 
 function isRowActionTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest("button, a, input, select, textarea, .arco-select, .req-work-status-cell"));
+  return target instanceof Element && Boolean(target.closest("button, a, input, select, textarea, .arco-select, .arco-checkbox, .arco-table-checkbox, .req-work-status-cell"));
 }
 
 const SOURCE_TAG_COLORS: Record<RequirementSourceKind, string> = { base_form: "arcoblue", chat_paste: "purple", web_manual: "orange" };
 const BADGE_TAG_COLOR = (className: string) => className === "status-danger" ? "red" : className === "status-warning" ? "orange" : "gray";
 
-const RequirementsTable = memo(function RequirementsTable({ rows, loading, showSource = true, showPool = false, lastOpenedRowId, emptyState, onOpen, onAssign, onDelete, onChangeWorkStatus }: { rows: RequirementSummary[]; loading: boolean; showSource?: boolean; showPool?: boolean; lastOpenedRowId?: string | null; emptyState?: { title: string; description: string }; onOpen: (row: RequirementSummary) => void; onAssign: (row: RequirementSummary) => void; onDelete?: (row: RequirementSummary) => void; onChangeWorkStatus?: (row: RequirementSummary, nextStatus: WorkStatus) => void }) {
+const RequirementsTable = memo(function RequirementsTable({ rows, loading, showSource = true, showPool = false, lastOpenedRowId, selectedRowIds, onSelectionChange, emptyState, onOpen, onPreview, onAssign, onDelete, onChangeWorkStatus }: { rows: RequirementSummary[]; loading: boolean; showSource?: boolean; showPool?: boolean; lastOpenedRowId?: string | null; selectedRowIds?: string[]; onSelectionChange?: (ids: string[]) => void; emptyState?: { title: string; description: string }; onOpen: (row: RequirementSummary) => void; onPreview?: (row: RequirementSummary) => void; onAssign: (row: RequirementSummary) => void; onDelete?: (row: RequirementSummary) => void; onChangeWorkStatus?: (row: RequirementSummary, nextStatus: WorkStatus) => void }) {
   const columns = useMemo(() => [
     {
       title: "需求标题",
@@ -3316,16 +3816,17 @@ const RequirementsTable = memo(function RequirementsTable({ rows, loading, showS
     {
       title: "操作",
       dataIndex: "id",
-      width: 168,
+      width: 214,
       render: (_value: unknown, row: RequirementSummary) => {
         const owner = requirementOwnerView(row);
         return <ArcoSpace size={4} className="req-row-action">
+          {onPreview ? <ArcoButton type="text" size="small" aria-label={`快速预览：${row.title}`} onClick={(event) => { event.stopPropagation(); onPreview(row); }} htmlType="button"><Eye size={13} />预览</ArcoButton> : null}
           <ArcoButton htmlType="button" onClick={(event) => { event.stopPropagation(); onAssign(row); }} type="text" size="small">{owner.unassigned ? "指派负责人" : "修改负责人"}</ArcoButton>
           {onDelete ? <ArcoButton type="text" status="danger" size="small" onClick={(event) => { event.stopPropagation(); onDelete(row); }} htmlType="button">删除</ArcoButton> : null}
         </ArcoSpace>;
       },
     },
-  ], [showSource, showPool, onAssign, onDelete, onChangeWorkStatus]);
+  ], [showSource, showPool, onPreview, onAssign, onDelete, onChangeWorkStatus]);
 
   const handleRow = useCallback((row: RequirementSummary) => ({
     style: { cursor: "pointer" },
@@ -3350,9 +3851,14 @@ const RequirementsTable = memo(function RequirementsTable({ rows, loading, showS
     <ArcoTable<RequirementSummary>
       className="req-list"
       rowKey="id"
-      scroll={{ x: 1100 }}
+      scroll={{ x: 1140 }}
       columns={columns}
       data={rows}
+      rowSelection={onSelectionChange ? {
+        type: "checkbox",
+        selectedRowKeys: selectedRowIds ?? [],
+        onChange: (keys) => onSelectionChange(keys.map(String)),
+      } : undefined}
       pagination={false}
       border={false}
       noDataElement={<ArcoEmpty className="rq-empty" description={<div className="rq-empty-copy"><strong>{emptyState?.title ?? "没有匹配的需求"}</strong><span>{emptyState?.description ?? "数据仅在 API 返回后显示，不使用演示数据。"}</span></div>} />}

@@ -1648,6 +1648,74 @@ test("PRD-40 GET /api/overview/metrics supports pool/months and returns dashboar
   assert.deepEqual(received.workStatuses, ["analysis_done", "in_development", "dev_done"]);
 });
 
+test("P1 list returns total when provided by search, mine forwards workStatus, and batch endpoints isolate per-item failures", async () => {
+  const reqId1 = "11111111-1111-4111-8111-111111111111";
+  const reqId2 = "22222222-2222-4222-8222-222222222222";
+  const d = makeDependencies();
+  const mineQueries: unknown[] = [];
+  d.feishuUserSelections = { resolve: async () => ({ feishuUserId: "feishu-1", feishuIdType: "user_id", name: "我" }) };
+  d.repositories!.requirements!.search = async (query) => {
+    mineQueries.push(query);
+    return { items: [], nextCursor: null, total: 42 };
+  };
+  const mineRes = await handleApiRequest(new Request("http://localhost/api/requirements/mine?pool=product&workStatus=analyzing_group"), d);
+  assert.equal(mineRes.status, 200);
+  assert.deepEqual(await mineRes.json(), { items: [], nextCursor: null, total: 42, identityResolved: true });
+  assert.deepEqual((mineQueries[0] as { workStatuses?: string[] }).workStatuses, ["pending_analysis", "analyzing"]);
+
+  // 批量修改状态：reqId1 成功，reqId2 已删除不阻断前者。
+  (d.repositories!.requirements as unknown as { updateWorkStatus: (input: { requirementId: string }) => Promise<unknown> }).updateWorkStatus = async ({ requirementId }) => (
+    requirementId === reqId1
+      ? { outcome: "updated", previousStatus: "pending_analysis", requirement: { ...requirement, id: reqId1, workStatus: "analyzing" } }
+      : { outcome: "deleted" }
+  );
+  const batchStatus = await handleApiRequest(new Request("http://localhost/api/requirements/batch-work-status", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requirementIds: [reqId1, reqId2], workStatus: "analyzing" }),
+  }), d);
+  assert.equal(batchStatus.status, 200);
+  assert.deepEqual(await batchStatus.json(), {
+    totalRequested: 2,
+    succeededIds: [reqId1],
+    failedItems: [{ id: reqId2, message: "该需求已删除" }],
+  });
+
+  // 批量指派负责人与批量删除
+  const enqueued: unknown[] = [];
+  const baseEnqueue = d.repositories!.jobs!.enqueue.bind(d.repositories!.jobs!);
+  d.repositories!.requirements!.get = async (id) => id === reqId1 ? ({ ...requirement, id: reqId1 } as unknown as RequirementRecord) : null;
+  d.repositories!.requirements!.assignManualOwner = async () => {};
+  d.repositories!.jobs!.enqueue = async (job) => { enqueued.push(job); return baseEnqueue(job); };
+  const batchOwner = await handleApiRequest(new Request("http://localhost/api/requirements/batch-owner", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requirementIds: [reqId1, reqId2], feishuUserId: "u-9", feishuIdType: "user_id", tbDisplayName: "张三" }),
+  }), d);
+  assert.equal(batchOwner.status, 200);
+  assert.deepEqual(await batchOwner.json(), {
+    totalRequested: 2,
+    succeededIds: [reqId1],
+    failedItems: [{ id: reqId2, message: "需求不存在" }],
+  });
+  assert.equal(enqueued.length, 1);
+
+  (d.repositories!.requirements as unknown as { markDeleted: (input: { requirementId: string }) => Promise<unknown> }).markDeleted = async ({ requirementId }) => (
+    requirementId === reqId1 ? { outcome: "deleted", requirement: { ...requirement, id: reqId1 } } : { outcome: "forbidden" }
+  );
+  const batchDel = await handleApiRequest(new Request("http://localhost/api/requirements/batch-delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requirementIds: [reqId1, reqId2] }),
+  }), d);
+  assert.equal(batchDel.status, 200);
+  assert.deepEqual(await batchDel.json(), {
+    totalRequested: 2,
+    succeededIds: [reqId1],
+    failedItems: [{ id: reqId2, message: "该需求已被他人删除" }],
+  });
+});
+
 test("0034 a deleted requirement's detail only reveals deletedBy to the deleter and always reports canRestore", async () => {
   // deleted_by 存登录身份（妙搭 userId），与 auth.actor.id 同口径比较，不需要飞书身份解析。
   const deletedRecord = { ...requirement, deletedAt: "2026-10-08T00:00:00.000Z", deletedBy: "actor-1" } as unknown as RequirementRecord;

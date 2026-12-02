@@ -59,7 +59,7 @@ export function scrollToSection(id: string): void {
   target.focus?.({ preventScroll: true });
 }
 
-export function StateBanner({ loadError, notice, onCloseNotice, onRetry }: { loadError: string | null; notice: string | null; onCloseNotice: () => void; onRetry?: () => void }) {
+export function StateBanner({ loadError, notice, noticeAction, onCloseNotice, onRetry }: { loadError: string | null; notice: string | null; noticeAction?: ReactNode; onCloseNotice: () => void; onRetry?: () => void }) {
   return <>
     {loadError && (
       <ArcoAlert
@@ -72,7 +72,7 @@ export function StateBanner({ loadError, notice, onCloseNotice, onRetry }: { loa
         action={onRetry ? <ArcoButton type="secondary" size="mini" htmlType="button" onClick={onRetry}><RefreshCw size={12} />重试</ArcoButton> : undefined}
       />
     )}
-    {notice && <ArcoAlert className="rq-inline-alert" type="success" showIcon closable role="status" content={notice} onClose={onCloseNotice} />}
+    {notice && <ArcoAlert className="rq-inline-alert" type="success" showIcon closable role="status" content={notice} action={noticeAction} onClose={onCloseNotice} />}
   </>;
 }
 

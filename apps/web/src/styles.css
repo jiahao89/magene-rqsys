@@ -1617,6 +1617,89 @@ h1, h2, h3, h4, h5, h6 {
 /* ---------- Pragmatic Triage v4 & Decluttered Detail Tabs ---------- */
 .req-detail-tabs-shell .arco-tabs-header-nav { margin-bottom: 12px; }
 .req-detail-tab-stack { display: flex; flex-direction: column; gap: 16px; }
+.req-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.req-overview-main,
+.req-overview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .req-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rq-menu-danger { color: rgb(var(--danger-6)); }
+.mine-list-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.req-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--rq-radius-sm);
+  border: 1px solid rgb(var(--arcoblue-2));
+  background: rgb(var(--arcoblue-1));
+}
+.req-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding-right: 24px;
+}
+.req-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.req-preview-meta-row {
+  margin-top: 4px;
+}
+.req-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid rgb(var(--arcoblue-2));
+  border-radius: var(--rq-radius-sm);
+  background: rgb(var(--arcoblue-1));
+}
+.req-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  flex-wrap: wrap;
+  padding-right: 20px;
+}
+.req-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.req-preview-title-block h3 {
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--rq-text);
+}
 .triage-meta-strip {
   display: flex;
   flex-wrap: wrap;
