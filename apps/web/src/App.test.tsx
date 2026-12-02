@@ -82,12 +82,19 @@ describe("RQ-Sys local workbench", () => {
     fireEvent.click(screen.getByText("按月"));
     expect(await screen.findByRole("heading", { name: "月度新增需求" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "每月新增需求柱状图" })).toBeInTheDocument();
+    const windowSwitch = screen.getByRole("radiogroup", { name: "月度统计窗口" });
+    const modeSwitch = screen.getByRole("radiogroup", { name: "统计维度切换" });
+    expect(Boolean(windowSwitch.compareDocumentPosition(modeSwitch) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(document.querySelector(".monthly-chart-pane.is-monthly")).toHaveClass("is-active");
+    expect(document.querySelector(".monthly-chart-pane.is-owner")).toHaveClass("is-inactive");
     fireEvent.click(screen.getByText("近 12 月"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/overview/metrics?pool=group&months=12"), expect.anything()));
 
     fireEvent.click(screen.getByText("按人员"));
     expect(await screen.findByRole("heading", { name: "人员需求分布" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "按人员需求数量柱状图" })).toBeInTheDocument();
+    expect(document.querySelector(".monthly-chart-pane.is-owner")).toHaveClass("is-active");
+    expect(document.querySelector(".monthly-chart-pane.is-monthly")).toHaveClass("is-inactive");
 
     // 点击「未分配负责人」应下钻 unassigned=true（包含无负责人的手工/未匹配需求），而非只查 ownerState=pending_mapping
     fireEvent.click(screen.getByRole("button", { name: "未分配负责人" }));

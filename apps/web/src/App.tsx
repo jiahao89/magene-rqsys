@@ -958,7 +958,20 @@ function MonthlyTrendCard({
         </div>
       }
       extra={
-        <ArcoSpace size={8} wrap align="center" className="trend-card-controls">
+        <div className="trend-card-controls">
+          <div className={`trend-window-slot${chartMode === "monthly" ? " is-visible" : ""}`} aria-hidden={chartMode !== "monthly"}>
+            <ArcoRadio.Group
+              type="button"
+              size="mini"
+              aria-label="月度统计窗口"
+              value={months}
+              onChange={(value: 6 | 12) => onMonthsChange(value)}
+              options={[
+                { label: "近 6 月", value: 6 },
+                { label: "近 12 月", value: 12 },
+              ]}
+            />
+          </div>
           <ArcoRadio.Group
             type="button"
             size="mini"
@@ -970,60 +983,47 @@ function MonthlyTrendCard({
               { label: "按月", value: "monthly" },
             ]}
           />
-          {chartMode === "monthly" && (
-            <span className="trend-window-toggle">
-              <ArcoRadio.Group
-                type="button"
-                size="mini"
-                aria-label="月度统计窗口"
-                value={months}
-                onChange={(value: 6 | 12) => onMonthsChange(value)}
-                options={[
-                  { label: "近 6 月", value: 6 },
-                  { label: "近 12 月", value: 12 },
-                ]}
-              />
-            </span>
-          )}
-        </ArcoSpace>
+        </div>
       }
     >
       <div className="monthly-chart-stage">
-        <div className="monthly-chart-view" key={chartMode}>
-          {chartMode === "monthly" ? (
-            loading && items.length === 0 ? (
-              <SkeletonCards count={1} />
-            ) : items.length === 0 ? (
-              <ArcoEmpty
-                className="rq-empty"
-                description={
-                  <div className="rq-empty-copy">
-                    <strong>暂无月度统计数据</strong>
-                    <span>连接 API 后自动展示各月新增需求趋势。</span>
-                  </div>
-                }
-              />
-            ) : (
-              <div className="monthly-chart" role="list" aria-label="每月新增需求柱状图">
-                {items.map((point, index) => {
-                  const pct = point.count > 0 ? Math.max(8, Math.round((point.count / maxCount) * 100)) : 2;
-                  const label = point.month.slice(5) + "月";
-                  return (
-                    <div className="monthly-bar-col" key={point.month} role="listitem" title={`${point.month}：新增 ${point.count} 条`}>
-                      <span className="monthly-bar-count rq-tabular">{point.count}</span>
-                      <div className="monthly-bar-track">
-                        <div
-                          className={`monthly-bar-fill${point.count === 0 ? " is-zero" : ""}`}
-                          style={{ height: `${pct}%`, animationDelay: `${Math.min(index * 16, 128)}ms` }}
-                        />
-                      </div>
-                      <span className="monthly-bar-label">{label}</span>
+        <div className={`monthly-chart-pane is-monthly ${chartMode === "monthly" ? "is-active" : "is-inactive"}`} aria-hidden={chartMode !== "monthly"}>
+          {loading && items.length === 0 ? (
+            <SkeletonCards count={1} />
+          ) : items.length === 0 ? (
+            <ArcoEmpty
+              className="rq-empty"
+              description={
+                <div className="rq-empty-copy">
+                  <strong>暂无月度统计数据</strong>
+                  <span>连接 API 后自动展示各月新增需求趋势。</span>
+                </div>
+              }
+            />
+          ) : (
+            <div className="monthly-chart" role="list" aria-label="每月新增需求柱状图">
+              {items.map((point, index) => {
+                const pct = point.count > 0 ? Math.max(8, Math.round((point.count / maxCount) * 100)) : 2;
+                const label = point.month.slice(5) + "月";
+                const delay = chartMode === "monthly" ? `${Math.min(index * 24, 180)}ms` : "0ms";
+                return (
+                  <div className="monthly-bar-col" key={point.month} role="listitem" title={`${point.month}：新增 ${point.count} 条`}>
+                    <span className="monthly-bar-count rq-tabular" style={{ transitionDelay: delay }}>{point.count}</span>
+                    <div className="monthly-bar-track">
+                      <div
+                        className={`monthly-bar-fill${point.count === 0 ? " is-zero" : ""}`}
+                        style={{ height: `${pct}%`, transitionDelay: delay }}
+                      />
                     </div>
-                  );
-                })}
-              </div>
-            )
-          ) : loading && ownerRows.length === 0 ? (
+                    <span className="monthly-bar-label">{label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className={`monthly-chart-pane is-owner ${chartMode === "owner" ? "is-active" : "is-inactive"}`} aria-hidden={chartMode !== "owner"}>
+          {loading && ownerRows.length === 0 ? (
             <SkeletonCards count={1} />
           ) : ownerRows.length === 0 ? (
             <ArcoEmpty
@@ -1040,23 +1040,25 @@ function MonthlyTrendCard({
               {ownerRows.map((row, index) => {
                 const pct = row.total > 0 ? Math.max(8, Math.round((row.total / maxOwnerCount) * 100)) : 2;
                 const shortLabel = row.unassigned ? "未分配" : row.ownerName;
+                const delay = chartMode === "owner" ? `${Math.min(index * 24, 180)}ms` : "0ms";
                 const drillFilters: Partial<RequirementListFilters> = row.unassigned
                   ? { unassigned: "true" }
                   : { owner: row.ownerName };
                 return (
                   <button
                     type="button"
+                    tabIndex={chartMode === "owner" ? 0 : -1}
                     className="monthly-bar-col is-clickable"
                     key={row.ownerKey}
                     role="listitem"
                     title={`${row.ownerName}：共 ${row.total} 条（待分析 ${row.pendingAnalysis} · 分析中 ${row.analyzing} · 已上线 ${row.launched}）`}
                     onClick={() => onOwnerDrillDown(drillFilters)}
                   >
-                    <span className="monthly-bar-count rq-tabular">{row.total}</span>
+                    <span className="monthly-bar-count rq-tabular" style={{ transitionDelay: delay }}>{row.total}</span>
                     <div className="monthly-bar-track">
                       <div
                         className={`monthly-bar-fill${row.unassigned ? " is-unassigned" : ""}${row.total === 0 ? " is-zero" : ""}`}
-                        style={{ height: `${pct}%`, animationDelay: `${Math.min(index * 16, 128)}ms` }}
+                        style={{ height: `${pct}%`, transitionDelay: delay }}
                       />
                     </div>
                     <span className="monthly-bar-label is-owner-label">{shortLabel}</span>

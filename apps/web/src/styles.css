@@ -1803,60 +1803,109 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .monthly-chart-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 176px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
   overflow: hidden;
+  animation: trendStageEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.monthly-chart-view {
+.monthly-chart-pane {
+  grid-area: 1 / 1;
   width: 100%;
-  animation: trendChartEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  min-width: 0;
+  will-change: opacity, transform;
+}
+.monthly-chart-pane.is-owner.is-inactive {
+  opacity: 0;
+  transform: translate3d(-24px, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.36s;
+}
+.monthly-chart-pane.is-monthly.is-inactive {
+  opacity: 0;
+  transform: translate3d(24px, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.36s;
+}
+.monthly-chart-pane.is-active {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.04s,
+    visibility 0s linear 0s;
 }
 .monthly-trend-title {
-  animation: trendSoftFade 0.2s ease-out both;
+  animation: trendSoftFade 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .trend-card-controls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
   min-height: 24px;
 }
-.trend-window-toggle {
+.trend-window-slot {
   display: inline-flex;
-  animation: trendWindowEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 0;
+  margin-right: 0;
+  opacity: 0;
+  transform: translate3d(8px, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.28s;
 }
-@keyframes trendChartEnter {
+.trend-window-slot.is-visible {
+  max-width: 160px;
+  margin-right: 8px;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease 0.04s,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+@keyframes trendStageEnter {
   from {
-    opacity: 0.35;
-    transform: translateY(4px);
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes trendSoftFade {
   from {
-    opacity: 0.45;
+    opacity: 0.35;
+    transform: translate3d(0, 3px, 0);
   }
   to {
     opacity: 1;
-  }
-}
-@keyframes trendWindowEnter {
-  from {
-    opacity: 0;
-    transform: translateX(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-@keyframes monthlyBarRise {
-  from {
-    transform: scaleY(0.08);
-  }
-  to {
-    transform: scaleY(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -1882,6 +1931,15 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 600;
   color: var(--rq-text);
   line-height: 1;
+  transition: opacity 0.3s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.monthly-chart-pane.is-inactive .monthly-bar-count {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+.monthly-chart-pane.is-active .monthly-bar-count {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 .monthly-bar-track {
   flex: 1;
@@ -1899,8 +1957,19 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: 6px 6px 2px 2px;
   background: rgb(var(--primary-6));
   transform-origin: bottom center;
-  animation: monthlyBarRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease;
+  will-change: transform, height;
+  transition:
+    transform 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease;
+}
+.monthly-chart-pane.is-inactive .monthly-bar-fill {
+  transform: scaleY(0.04);
+  opacity: 0.25;
+}
+.monthly-chart-pane.is-active .monthly-bar-fill {
+  transform: scaleY(1);
+  opacity: 1;
 }
 .monthly-bar-fill.is-zero {
   background: var(--color-fill-4);
@@ -2026,9 +2095,11 @@ h1, h2, h3, h4, h5, h6 {
   text-overflow: ellipsis;
 }
 @media (prefers-reduced-motion: reduce) {
-  .monthly-chart-view,
+  .monthly-chart-stage,
+  .monthly-chart-pane,
   .monthly-trend-title,
-  .trend-window-toggle,
+  .trend-window-slot,
+  .monthly-bar-count,
   .monthly-bar-fill {
     animation: none;
     transition: none;
