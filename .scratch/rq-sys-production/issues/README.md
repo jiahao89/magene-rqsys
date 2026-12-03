@@ -41,6 +41,10 @@
 | PR-14 | [上线培训、角色 SOP 与文档同步](PR-14-training-sop-and-docs.md) | ready-for-agent | 需用户/试点团队配合 | P1 | `deployment/`、`docs/`、`specs/`、App 使用指南 |
 | PR-15 | [唯一上线 Gate 与当前状态页](PR-15-go-live-gate-and-current-status.md) | implemented-local | 用户/产品确认 gate 为唯一判据；状态页已实现，待发布取证 | P0 | `deployment/`、`specs/rq-sys-mvp/`、PRD 增补 §9 |
 | PR-16 | [评分规则版本可回退（retired → published）](PR-16-priority-rule-rollback.md) | draft | 用户确认是否立项；2026-11-28 v4 启用时发现无回退入口，已备一次性改库脚本 | P1 | `apps/api/src/http/app.ts`、`apps/api/src/adapters/postgres/repositories.ts`、`apps/web/src/App.tsx`、`database/migrations/`、`specs/rq-sys-mvp/openapi.yaml` |
+| PR-17 | [CSV 导出「处理状态」列同名不同义](PR-17-csv-work-status-column.md) | draft | 产品定列语义（改名/新增 workStatus 列）；下游脚本按列名解析需公告 | P1 | `apps/api/src/http/app.ts`、`apps/api/src/contracts/pipeline.ts`、PRD §4.9.5/§4.14.3 |
+| PR-18 | [批量指派：通知无合并 + 部分失败语义](PR-18-batch-owner-notification-and-partial-failure.md) | draft | 产品定是否做合并通知；部分失败文案/响应语义可先修 | P1 | `apps/api/src/http/app.ts`、`apps/api/src/base/push-service.ts`、`apps/web/src/pages/requirements-page.tsx`、PRD §4.14 |
+| PR-19 | [协作人契约缺口与副作用](PR-19-collaborator-contract-and-side-effects.md) | draft | 产品定「未推送需求是否同步 Base」；openapi/审计白名单可直接补 | P1 | `specs/rq-sys-mvp/openapi.yaml`、`apps/api/src/audit/event.ts`、`apps/api/src/http/app.ts`、`apps/api/src/base/*`、`database/migrations/0037_requirement_collaborators.sql` |
+| PR-20 | [「未指派负责人」口径统一](PR-20-unassigned-owner-semantics.md) | draft | blocked-on-decision：产品在「显示名 / 唯一映射 / 双列」三选一 | P2 | `apps/api/src/adapters/postgres/repositories.ts`、PRD §4.13.2/§4.14.4 |
 
 ## 与评估报告的覆盖映射
 
