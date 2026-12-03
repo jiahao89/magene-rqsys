@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildRequirementPoolSearch, emptyRequirementListFilters, hasRequirementListFilters, parseRequirementProcessingView, readRequirementListFilters, requirementFilterCount } from "./requirements-url.js";
 
 describe("requirement processing-state URL contract", () => {
-  it("parses known views and defaults to 仅活跃 for missing/unknown values", () => {
+  it("parses known views and defaults to 未排除 for missing/unknown values", () => {
     expect(parseRequirementProcessingView("active")).toBe("active");
     expect(parseRequirementProcessingView("suppressed")).toBe("suppressed");
     expect(parseRequirementProcessingView("all")).toBe("all");

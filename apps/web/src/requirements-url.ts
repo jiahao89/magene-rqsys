@@ -18,7 +18,7 @@ export interface RequirementListFilters {
   analysis: string;
   ownerState: string;
   push: string;
-  /** 重复处理视图：all=全部，active=仅活跃（默认），suppressed=已压制（重复/忽略）。 */
+  /** 重复处理视图：all=全部，active=未排除（默认），suppressed=已压制（重复/忽略）。 */
   processingState: RequirementProcessingView;
   /** PRD-40 (0038)：平台内业务处理状态筛选（单值、逗号多值或分组别名 analyzing_group/executing_group/implemented_group）。 */
   workStatus: string;
@@ -26,7 +26,7 @@ export interface RequirementListFilters {
   priority: string;
   /** 5c-1 来源筛选：空=全部；teambition / web_manual / base_form / chat_paste。 */
   source: string;
-  /** 排序：空=默认（仅活跃的注意力排序由前端完成），priority_asc=按生效优先级 P0→P3 分诊。 */
+  /** 排序：空=默认（未排除的注意力排序由前端完成），priority_asc=按生效优先级 P0→P3 分诊。 */
   sort: string;
   batchId: string;
   from: string;
@@ -39,7 +39,7 @@ export interface RequirementListFilters {
  */
 export type RequirementProcessingView = "all" | "active" | "suppressed";
 
-/** 默认工作视图：仅活跃（PRD 验收 #27：默认工作视图不包含已压制需求）。 */
+/** 默认工作视图：未排除（PRD 验收 #27：默认工作视图不包含已压制需求）。 */
 export const DEFAULT_PROCESSING_VIEW: RequirementProcessingView = "active";
 
 /** URL 参数 → 重复处理视图；未知值回落到默认视图，避免深链把非法枚举发给服务端。 */
@@ -118,7 +118,7 @@ export function readRequirementListFilters(search: string): RequirementListFilte
   };
 }
 
-/** 默认视图不算筛选：避免「清除筛选」和筛选计数把默认的「仅活跃」当成用户条件。 */
+/** 默认视图不算筛选：避免「清除筛选」和筛选计数把默认的「未排除」当成用户条件。 */
 export function isRequirementFilterApplied(key: typeof requirementFilterParams[number], value: string): boolean {
   if (value === "") return false;
   return !(key === "processingState" && value === DEFAULT_PROCESSING_VIEW);
@@ -144,7 +144,7 @@ export function buildRequirementPoolSearch(
   const params = new URLSearchParams();
   for (const key of requirementFilterParams) {
     const value = filters[key];
-    // 默认视图不写入 URL：无参数即默认（仅活跃），URL 更短且语义稳定。
+    // 默认视图不写入 URL：无参数即默认（未排除），URL 更短且语义稳定。
     if (isRequirementFilterApplied(key, value)) params.set(key, value);
   }
   const requirement = requirementId?.trim();

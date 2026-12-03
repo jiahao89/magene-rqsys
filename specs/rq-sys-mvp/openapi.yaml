@@ -2193,11 +2193,11 @@ components:
         pullSynced:
           type: integer
           minimum: 0
-          description: 已完成收录的活跃需求数（含 TB 同步 synced 与手工/收集表/聊天粘贴 collected）。
+          description: 已完成收录的未排除需求数（含 TB 同步 synced 与手工/收集表/聊天粘贴 collected）。
         pullFailed:
           type: integer
           minimum: 0
-          description: 仅拉取/同步失败（pull_state = failed）的活跃需求数。
+          description: 仅拉取/同步失败（pull_state = failed）的未排除需求数。
         analysisAnalyzed: { type: integer, minimum: 0 }
         ownerResolved: { type: integer, minimum: 0 }
         pushPushed: { type: integer, minimum: 0 }
@@ -2231,7 +2231,7 @@ components:
           $ref: '#/components/schemas/SourcePool'
         workStatusCounts:
           type: object
-          description: PRD-40 业务处理状态统计（仅统计当前池内活跃且未删除需求）。
+          description: PRD-40 业务处理状态统计（仅统计当前池内未排除且未删除需求）。
           properties:
             pendingAnalysis: { type: integer, minimum: 0 }
             analyzing: { type: integer, minimum: 0 }
@@ -2246,7 +2246,7 @@ components:
             currentMonthNew: { type: integer, minimum: 0 }
         monthlyNew:
           type: array
-          description: PRD-40 近 6/12 个月每月新增活跃需求数（Asia/Shanghai 月份，空月补 0）。
+          description: PRD-40 近 6/12 个月每月新增未排除需求数（Asia/Shanghai 月份，空月补 0）。
           items:
             type: object
             properties:

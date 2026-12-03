@@ -432,7 +432,7 @@ function App() {
       key: "monthlyNew",
       label: "本月新增需求",
       value: workStatusCounts ? workStatusCounts.currentMonthNew : null,
-      hint: metrics ? `活跃总数 ${total} 条 · 已排除 ${counts.suppressed} 条` : "全量统计暂不可用",
+      hint: metrics ? `未排除总数 ${total} 条 · 已排除 ${counts.suppressed} 条` : "全量统计暂不可用",
       tone: "neutral",
       icon: Layers3,
       filters: undefined,
@@ -962,8 +962,8 @@ function MonthlyTrendCard({
           <h2>{chartMode === "monthly" ? "月度新增需求" : "人员需求分布"}</h2>
           <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
             {chartMode === "monthly"
-              ? `近 ${months} 个月累计新增 ${totalInRange} 条活跃需求（Asia/Shanghai）`
-              : `共 ${ownerRows.length} 位负责人/分组 · 合计 ${totalOwnerCount} 条活跃需求；点击柱条下钻`}
+              ? `近 ${months} 个月累计新增 ${totalInRange} 条未排除需求（Asia/Shanghai）`
+              : `共 ${ownerRows.length} 位负责人/分组 · 合计 ${totalOwnerCount} 条未排除需求；点击柱条下钻`}
           </ArcoTypography.Text>
         </div>
       }
@@ -1301,7 +1301,7 @@ function OwnerFlowCard({
           <ArcoTypography.Text type="secondary" className="rq-card-subtitle">每位负责人名下的需求处理进展分布；点击姓名或数字可下钻需求列表</ArcoTypography.Text>
         </div>
       }
-      extra={<ArcoTypography.Text type="secondary">{rows.length > 0 ? `${rows.length} 位负责人/分组 · 活跃 ${total} 条` : "暂无流转数据"}</ArcoTypography.Text>}
+      extra={<ArcoTypography.Text type="secondary">{rows.length > 0 ? `${rows.length} 位负责人/分组 · 未排除 ${total} 条` : "暂无流转数据"}</ArcoTypography.Text>}
     >
       {loading && rows.length === 0 ? (
         <SkeletonTableRows rows={5} columns={6} />

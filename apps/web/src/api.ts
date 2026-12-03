@@ -81,7 +81,7 @@ export interface OverviewMetrics {
   pool?: RequirementPool;
   /** PRD-40：7 态业务处理状态及三大核心分组计数。 */
   workStatusCounts?: WorkStatusCounts | null;
-  /** PRD-40：近 6/12 个月每月新增活跃需求趋势。 */
+  /** PRD-40：近 6/12 个月每月新增未排除需求趋势。 */
   monthlyNew?: MonthlyNewPoint[] | null;
   /** PRD-40：按当前有效负责人聚合的需求流转进展。 */
   ownerFlow?: OwnerFlowRow[] | null;
@@ -1051,7 +1051,7 @@ export async function restoreRequirement(id: string, fetcher: typeof fetch = fet
 
 /**
  * 5c-1：需求池来源 Tab 的计数（`GET /api/requirements/source-counts`）。
- * 口径与服务端列表默认范围一致（仅活跃）；计数不可用时返回 null，
+ * 口径与服务端列表默认范围一致（未排除）；计数不可用时返回 null，
  * Tab 照常可点、只是不显示数字，列表与分页不受影响。
  */
 export interface RequirementSourceCounts {

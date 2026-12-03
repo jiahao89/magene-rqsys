@@ -1350,16 +1350,16 @@ describe("RequirementsPanel (ticket 17)", () => {
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
 
-    fireEvent.click(screen.getByRole("button", { name: "撤销判定（恢复活跃）" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤销判定（恢复未排除）" }));
     fireEvent.click(screen.getByRole("button", { name: "撤销判定" }));
 
     await waitFor(() => expect(deleteRequest).toEqual({ method: "DELETE", body: { expectedVersion: 3 } }));
-    expect(await screen.findByText(/已撤销判定，需求恢复为活跃/)).toBeInTheDocument();
+    expect(await screen.findByText(/已撤销判定，需求恢复为未排除/)).toBeInTheDocument();
     // 静默刷新：详情标题仍在，不会被骨架屏替换。
     expect(screen.getByRole("heading", { name: "需要报表" })).toBeInTheDocument();
     await waitFor(() => expect(releaseRefresh).not.toBeNull());
     await act(async () => { releaseRefresh!(); });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "撤销判定（恢复活跃）" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "撤销判定（恢复未排除）" })).not.toBeInTheDocument());
   });
 
   it("falls back to a compact duplicate section without candidates: ignore only", async () => {
@@ -1419,7 +1419,7 @@ describe("RequirementsPanel (ticket 17)", () => {
     render(<RequirementsPanel onRefresh={() => undefined} />);
     await openFirstRow();
     expect(screen.getByRole("heading", { name: "重复处理" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "撤销判定（恢复活跃）" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "撤销判定（恢复未排除）" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "确认重复（选择主记录）" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "确认非重复" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "忽略" })).not.toBeInTheDocument();
@@ -1590,10 +1590,10 @@ describe("RequirementsPanel (ticket 17)", () => {
     expect(await screen.findByText("需要报表")).toBeInTheDocument();
     await waitFor(() => expect(document.querySelectorAll(".source-tab-count")).toHaveLength(5));
 
-    // 计数是「活跃」口径；切到全部/已压制后列表行数会更多，隐藏计数避免误读。
+    // 计数是「未排除」口径；切到全部/已压制后列表行数会更多，隐藏计数避免误读。
     fireEvent.click(screen.getByRole("radio", { name: "全部" }));
     await waitFor(() => expect(document.querySelectorAll(".source-tab-count")).toHaveLength(0));
-    fireEvent.click(screen.getByRole("radio", { name: "仅活跃" }));
+    fireEvent.click(screen.getByRole("radio", { name: "未排除" }));
     await waitFor(() => expect(document.querySelectorAll(".source-tab-count")).toHaveLength(5));
   });
 
@@ -2726,7 +2726,7 @@ describe("OpsPanel", () => {
     ready: false,
     gates: [
       { id: "G1", title: "正式 Base 全链路", requirement: "通知实收与回退演练", auto: { status: "pass", detail: "已推送 279 条" }, manual: { required: true, confirmed: false }, status: "pending" },
-      { id: "G3", title: "待匹配需求有确定去向", requirement: "无待匹配且未推送", auto: { status: "pass", detail: "没有待匹配且未推送的活跃需求" }, manual: { required: false, confirmed: false }, status: "pass" },
+      { id: "G3", title: "待匹配需求有确定去向", requirement: "无待匹配且未推送", auto: { status: "pass", detail: "没有待匹配且未推送的未排除需求" }, manual: { required: false, confirmed: false }, status: "pass" },
     ],
   });
   const metricsBody = () => ({
@@ -3090,7 +3090,7 @@ describe("集团需求池切池守卫与创建入口（P2 修复）", () => {
 
 describe("My requirements and recycle bin (PRD §4.13)", () => {
   const activeRow = {
-    id: "req-mine-1", sourceRequirementId: "tb-1", sourceType: "teambition", sourceChannel: null, title: "我的活跃需求",
+    id: "req-mine-1", sourceRequirementId: "tb-1", sourceType: "teambition", sourceChannel: null, title: "我的未排除需求",
     productModel: null, requirementType: null, constraintNotes: null, supplementUrl: null, intakeModule: null,
     audience: { tags: [], confirmed: false, version: 0 }, sourceVersion: 1,
     pipeline: { pull: "synced", analysis: "analyzed", owner: "manual", push: "pushed" },
@@ -3126,7 +3126,7 @@ describe("My requirements and recycle bin (PRD §4.13)", () => {
     expect(screen.queryByRole("tablist", { name: "需求来源" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("需求标题")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "新建需求" })).not.toBeInTheDocument();
-    expect(await screen.findByText("我的活跃需求")).toBeInTheDocument();
+    expect(await screen.findByText("我的未排除需求")).toBeInTheDocument();
     expect(screen.getByText("我的已压制需求")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/requirements/mine?pool=product&limit=25", expect.anything()));
   });
@@ -3134,7 +3134,7 @@ describe("My requirements and recycle bin (PRD §4.13)", () => {
   it("switches pool tab, writes ?pool= to the URL and requests the other pool", async () => {
     mockMine();
     render(<MyRequirementsPanel onRefresh={() => undefined} />);
-    await screen.findByText("我的活跃需求");
+    await screen.findByText("我的未排除需求");
 
     fireEvent.click(screen.getByRole("tab", { name: /集团需求池/ }));
     expect(await screen.findByText("集团池的我的需求")).toBeInTheDocument();
@@ -3156,7 +3156,7 @@ describe("My requirements and recycle bin (PRD §4.13)", () => {
       return jsonOk({ items: [], nextCursor: null });
     });
     render(<MyRequirementsPanel onRefresh={() => undefined} />);
-    await screen.findByText("我的活跃需求");
+    await screen.findByText("我的未排除需求");
 
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -3166,7 +3166,7 @@ describe("My requirements and recycle bin (PRD §4.13)", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/requirements/req-mine-1", expect.objectContaining({ method: "DELETE" })));
     expect(await screen.findByText("已移入回收站")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("我的活跃需求")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("我的未排除需求")).not.toBeInTheDocument());
   });
 
   it("lists only the recycle bin payload and restores without a second confirmation", async () => {

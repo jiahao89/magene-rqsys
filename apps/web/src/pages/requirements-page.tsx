@@ -104,12 +104,12 @@ export function requirementProcessingState(requirement: Pick<RequirementSummary,
 }
 
 export const processingStateLabels: Record<RequirementProcessingState, string> = {
-  active: "活跃",
+  active: "未排除",
   suppressed_duplicate: "已判定重复",
   suppressed_ignored: "已忽略",
 };
 
-/** 列表行角标：疑似重复提示 / 压制结果；普通活跃需求不加角标。 */
+/** 列表行角标：疑似重复提示 / 压制结果；普通未排除需求不加角标。 */
 export function processingBadge(requirement: Pick<RequirementSummary, "processingState" | "resolution">): { label: string; className: string; title: string } | null {
   const state = requirementProcessingState(requirement);
   const resolution: RequirementResolution | null = requirement.resolution ?? null;
@@ -132,7 +132,7 @@ export function processingBadge(requirement: Pick<RequirementSummary, "processin
 /** 需求池顶部视图切换值；`all` 只在 UI/URL 层使用，请求时省略参数。 */
 const PROCESSING_VIEWS: Array<{ value: RequirementProcessingView; label: string }> = [
   { value: "all", label: "全部" },
-  { value: "active", label: "仅活跃" },
+  { value: "active", label: "未排除" },
   { value: "suppressed", label: "已排除" },
 ];
 
@@ -219,7 +219,7 @@ function requirementListQuery(filter: RequirementListFilters, pool: RequirementP
 export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "product", onGroupCountChange, mine = false, onRequirementChanged }: { onRefresh: () => void; initialRequirementId?: string | null; scope?: RequirementPool; onGroupCountChange?: (count: number | null) => void; /** PRD §4.13：我的需求模式：服务端按当前身份过滤，隐藏来源 Tab/高级筛选/新建入口。 */ mine?: boolean; /** 删除/还原后通知外层刷新计数。 */ onRequirementChanged?: () => void }) {
   const isGroup = scope === "group";
   // 集团池没有来源维度：即使 URL 带了 source（从产品池复制/手改地址），也不把它带进请求。
-  // 我的需求页按 PRD 省略 processingState（返回 active + suppressed），不沿用需求池默认的「仅活跃」。
+  // 我的需求页按 PRD 省略 processingState（返回 active + suppressed），不沿用需求池默认的「未排除」。
   const [initialFilters] = useState(() => {
     const parsed = readRequirementListFilters(window.location.search);
     if (mine) return { ...emptyRequirementListFilters, processingState: "all" as RequirementProcessingView };
@@ -250,7 +250,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const [analysisState, setAnalysisState] = useState(initialFilters.analysis);
   const [pullState, setPullState] = useState(initialFilters.pull);
   const [pushState, setPushState] = useState(initialFilters.push);
-  // 重复处理视图：all=全部 / active=仅活跃（默认）/ suppressed=已压制（重复或忽略）。
+  // 重复处理视图：all=全部 / active=未排除（默认）/ suppressed=已压制（重复或忽略）。
   const [processingState, setProcessingState] = useState(initialFilters.processingState);
   const [workStatusFilter, setWorkStatusFilter] = useState(initialFilters.workStatus);
   const [priorityFilter, setPriorityFilter] = useState(initialFilters.priority);
@@ -983,7 +983,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         >
           {SOURCE_TABS.map((tab) => {
             const countKey = sourceCountKey(tab.value);
-            // 处理视图切到「全部/已排除」时隐藏计数：计数是活跃数，列表行数会更多，避免误读。
+            // 处理视图切到「全部/已排除」时隐藏计数：计数是未排除数，列表行数会更多，避免误读。
             const count = sourceCounts && processingState === "active" && countKey ? sourceCounts[countKey] : null;
             return (
               <ArcoTabs.TabPane
@@ -2302,7 +2302,7 @@ function DuplicateDecisionSection({ detail, onSaved }: { detail: RequirementDeta
 
   const openMode = (next: DuplicateDecisionMode) => {
     setMode(next); setError(null); setConflict(false); setNotice(null);
-    setReason(next === "revoke" ? "撤销判定，恢复为活跃需求" : "");
+    setReason(next === "revoke" ? "撤销判定，恢复为未排除需求" : "");
     setCanonicalId((previous) => previous || currentCanonicalId || candidates[0]?.id || "");
   };
 
@@ -2324,7 +2324,7 @@ function DuplicateDecisionSection({ detail, onSaved }: { detail: RequirementDeta
             expectedVersion: version,
           });
       setMode(null);
-      setNotice(`${decision === null ? "已撤销判定，需求恢复为活跃" : `重复判定已保存（${processingStateLabels[result.processingState]}）`}，正在刷新详情。`);
+      setNotice(`${decision === null ? "已撤销判定，需求恢复为未排除" : `重复判定已保存（${processingStateLabels[result.processingState]}）`}，正在刷新详情。`);
       onSaved();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
@@ -2355,14 +2355,14 @@ function DuplicateDecisionSection({ detail, onSaved }: { detail: RequirementDeta
       {(resolution?.canonicalPlatformRequirementId ?? resolution?.canonicalRequirementId) && <span className="subtle-text">主记录：<code>{resolution.canonicalPlatformRequirementId ?? resolution.canonicalRequirementId}</code></span>}
       {typeof resolution?.version === "number" && <span className="subtle-text">判定版本 v{resolution.version}</span>}
     </div>
-    <p className="detail-note">{compact ? "暂未发现同标题的重复候选，主记录与「确认非重复」暂不可用；如需排除这条需求，可直接忽略：不再进入 AI 分析、Base 推送与通知，记录保留、可随时撤销。" : "确认重复或忽略后该需求会被排除：不再进入 AI 分析、Base 推送与通知，记录保留、可随时撤销；撤销判定会把处理状态恢复为活跃。"}</p>
+    <p className="detail-note">{compact ? "暂未发现同标题的重复候选，主记录与「确认非重复」暂不可用；如需排除这条需求，可直接忽略：不再进入 AI 分析、Base 推送与通知，记录保留、可随时撤销。" : "确认重复或忽略后该需求会被排除：不再进入 AI 分析、Base 推送与通知，记录保留、可随时撤销；撤销判定会把处理状态恢复为未排除。"}</p>
     {error && <ArcoAlert className="rq-inline-alert" type="error" showIcon role="alert" title={conflict ? "判定未保存" : "操作未完成"} content={error} action={conflict ? <ArcoButton type="secondary" htmlType="button" size="small" onClick={onSaved}>刷新详情</ArcoButton> : undefined} />}
     {notice && <ArcoAlert className="rq-inline-alert" type="success" showIcon role="status" content={notice} />}
     {mode === null ? <ArcoSpace size={8} wrap className="duplicate-actions">
       {!suppressed && !noCandidates && <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => openMode("duplicate")} disabled={busy} title="从同标题候选中选择主记录">确认重复（选择主记录）</ArcoButton>}
       {!suppressed && !noCandidates && <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => openMode("confirmed_unique")} disabled={busy}>确认非重复</ArcoButton>}
       {!suppressed && <ArcoButton type="outline" status="danger" htmlType="button" size="small" onClick={() => openMode("ignored")} disabled={busy}>忽略</ArcoButton>}
-      {suppressed && <ArcoButton type="primary" htmlType="button" size="small" onClick={() => openMode("revoke")} disabled={busy}>撤销判定（恢复活跃）</ArcoButton>}
+      {suppressed && <ArcoButton type="primary" htmlType="button" size="small" onClick={() => openMode("revoke")} disabled={busy}>撤销判定（恢复未排除）</ArcoButton>}
     </ArcoSpace> : <div className="duplicate-form">
       <ArcoTypography.Title heading={6}>{heading}</ArcoTypography.Title>
       <ArcoForm layout="vertical" className="rq-compact-form">
@@ -3554,7 +3554,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
       showIcon
       role="alert"
       title={`该需求已被排除（${suppressedLabel}）`}
-      content="被排除的需求不会进入 AI 分析、Base 推送与通知；记录仍保留。请在「重复处理」撤销判定后恢复为活跃。"
+      content="被排除的需求不会进入 AI 分析、Base 推送与通知；记录仍保留。请在「重复处理」撤销判定后恢复为未排除。"
       action={<ArcoButton type="secondary" htmlType="button" size="small" onClick={() => scrollToSection("req-duplicate-heading")}>前往撤销判定</ArcoButton>}
     />}
 
