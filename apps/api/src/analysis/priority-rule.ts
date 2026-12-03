@@ -73,6 +73,7 @@ export function buildPriorityRule(record: PriorityRuleVersionRecord): AnalysisPr
     return {
       id: record.id,
       version: record.version,
+      formulaType: "umsc_weighted_v2",
       compute: () => null,
       computeScore: (inputs: ScoringInputs, alpha: number) => computeUmcScore(inputs, alpha),
     };
@@ -90,6 +91,7 @@ export function buildPriorityRule(record: PriorityRuleVersionRecord): AnalysisPr
     return {
       id: record.id,
       version: record.version,
+      formulaType: "umsc_weighted_v3",
       compute: () => null,
       computeScore: (inputs: ScoringInputs, alpha: number) => computeUmcScoreWithThresholds(inputs, alpha, thresholds),
     };

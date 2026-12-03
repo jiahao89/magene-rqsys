@@ -50,6 +50,14 @@ function makeFixture(): RulesFixture {
         if (auditEvent) auditEvents.push({ eventType: auditEvent.eventType, entityType: auditEvent.entityType, entityId: id });
         return record;
       },
+      rollback: async (id, publishedAt, auditEvent) => {
+        const record = rules.find((r) => r.id === id);
+        if (!record || record.status !== "retired") throw new Error("rollback requires an existing retired version");
+        for (const other of rules) if (other.status === "published" && other.id !== id) other.status = "retired";
+        record.status = "published"; record.publishedAt = publishedAt;
+        if (auditEvent) auditEvents.push({ eventType: auditEvent.eventType, entityType: auditEvent.entityType, entityId: id });
+        return record;
+      },
     },
     audit: { append: async () => undefined, search: async () => [] },
     sources: { list: async () => [], get: async () => null, update: async () => null, create: async () => { throw new Error("not used in rules tests"); } },
@@ -185,4 +193,47 @@ test("refuses to publish a legacy v1 rule while the confirmed v2 formula is acti
   assert.equal(response.status, 409);
   assert.equal(rules[0]!.status, "draft", "the legacy draft must stay unpublished");
   assert.equal(rules.find((rule) => rule.id === v2Rule.id)?.status, "published", "the v2 rule must stay published");
+});
+
+test("rolls back to a retired calibrated rule with audit and blocks non-retired or v1 rollback over calibrated", async () => {
+  const { dependencies, rules, auditEvents } = makeFixture();
+  const v3Rule: PriorityRuleVersionRecord = {
+    ...ruleRecord(),
+    id: "88888888-8888-4888-8888-888888888888",
+    version: 3,
+    status: "retired",
+    publishedAt: "2026-11-01T00:00:00.000Z",
+    rules: { formulaType: "umsc_weighted_v3", thresholds: { p0: 45, p1: 25, p2: 10 } },
+  };
+  const v4Rule: PriorityRuleVersionRecord = {
+    ...ruleRecord(),
+    id: "99999999-9999-4999-8999-999999999999",
+    version: 4,
+    status: "published",
+    publishedAt: "2026-11-28T00:00:00.000Z",
+    rules: { formulaType: "pragmatic_triage_v4", thresholds: { p0: 80, p1: 60, p2: 40 } },
+  };
+  const retiredV1: PriorityRuleVersionRecord = {
+    ...ruleRecord(),
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    version: 1,
+    status: "retired",
+    publishedAt: "2026-10-10T00:00:00.000Z",
+  };
+  rules.push(retiredV1, v3Rule, v4Rule);
+
+  // draft 或已生效版本不可回滚
+  assert.equal((await handleApiRequest(new Request(`http://localhost/api/rules/priority/${rules[0]!.id}/rollback`, { method: "POST" }), dependencies)).status, 409);
+  assert.equal((await handleApiRequest(new Request(`http://localhost/api/rules/priority/${v4Rule.id}/rollback`, { method: "POST" }), dependencies)).status, 409);
+  // 校准规则生效期间不允许回滚到未校准 v1
+  assert.equal((await handleApiRequest(new Request(`http://localhost/api/rules/priority/${retiredV1.id}/rollback`, { method: "POST" }), dependencies)).status, 409);
+
+  // 回滚到 retired v3 成功
+  const ok = await handleApiRequest(new Request(`http://localhost/api/rules/priority/${v3Rule.id}/rollback`, { method: "POST" }), dependencies);
+  assert.equal(ok.status, 200);
+  const body = await ok.json() as { id: string; status: string; version: number };
+  assert.equal(body.id, v3Rule.id);
+  assert.equal(body.status, "published");
+  assert.equal(v4Rule.status, "retired");
+  assert.deepEqual(auditEvents.at(-1), { eventType: "priority_rule.rolled_back", entityType: "priority_rule", entityId: v3Rule.id });
 });

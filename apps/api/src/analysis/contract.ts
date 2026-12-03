@@ -179,5 +179,12 @@ export function validateAnalysisOutput(
   if (result.facts.some((item) => !compactSource.includes(compact(item.text)))) throw new Error("Analysis fact does not occur in source text");
   if (result.scoring) validateScoringEvidence(result.scoring, sourceText);
   if (result.triageScoring) validateTriageScoringEvidence(result.triageScoring, sourceText);
+  const formulaType = options.priorityRule?.formulaType;
+  if (formulaType === "pragmatic_triage_v4" && !result.triageScoring) {
+    throw new Error("Analysis output is missing required triageScoring for published v4 rule");
+  }
+  if ((formulaType === "umsc_weighted_v2" || formulaType === "umsc_weighted_v3") && !result.scoring) {
+    throw new Error("Analysis output is missing required scoring for published v2/v3 rule");
+  }
   return { ...result, priority: null };
 }

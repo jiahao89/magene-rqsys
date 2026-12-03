@@ -25,6 +25,20 @@ export const WORK_STATUS_VALUES = [
 
 export type WorkStatus = (typeof WORK_STATUS_VALUES)[number];
 
+export const WORK_STATUS_LABELS: Record<WorkStatus, string> = {
+  pending_analysis: "待分析",
+  analyzing: "分析中",
+  deferred: "暂不处理",
+  analysis_done: "分析完成",
+  in_development: "开发中",
+  dev_done: "开发完成",
+  launched: "已上线",
+};
+
+export function workStatusLabel(value: string | null | undefined): string {
+  return value && isWorkStatus(value) ? WORK_STATUS_LABELS[value] : WORK_STATUS_LABELS.pending_analysis;
+}
+
 const WORK_STATUS_SET = new Set<string>(WORK_STATUS_VALUES);
 
 const WORK_STATUS_GROUP_ALIASES: Record<string, readonly WorkStatus[]> = {

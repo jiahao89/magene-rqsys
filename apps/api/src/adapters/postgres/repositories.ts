@@ -110,9 +110,14 @@ function ownerMatchSql(ownerParam:string):string{
 	const uniqueTarget=(cond:string)=>`(EXISTS (SELECT 1 FROM person_mappings pm WHERE ${cond} AND pm.feishu_user_id=${ownerParam}::text AND pm.feishu_id_type='user_id') AND (SELECT count(DISTINCT pm.feishu_user_id||'|'||pm.feishu_id_type) FROM person_mappings pm WHERE ${cond})=1)`;
 	return `CASE WHEN r.manual_owner_feishu_user_id IS NOT NULL THEN (r.manual_owner_feishu_user_id=${ownerParam}::text AND r.manual_owner_feishu_id_type='user_id') WHEN EXISTS (SELECT 1 FROM person_mappings pm WHERE ${tbActive}) THEN ${uniqueTarget(tbActive)} ELSE ${uniqueTarget(nameActive)} END`;
 }
-/** PRD-40：与总览“按负责人流转 / 未分配负责人”一致的生效负责人展示名表达式。 */
+/** PR-20：与「我的需求」ownerMatchSql 严格同口径的有效负责人展示名表达式（仅可唯一解析到飞书 user_id 时非空）。 */
 function effectiveOwnerNameSql(alias="r"):string{
-	return `COALESCE(NULLIF(btrim(${alias}.manual_owner_name),''), (SELECT pm.teambition_display_name FROM person_mappings pm WHERE pm.source_config_id=${alias}.source_config_id AND pm.active AND ${alias}.executor_user_id IS NOT NULL AND pm.teambition_user_id=${alias}.executor_user_id AND NULLIF(btrim(pm.teambition_display_name),'') IS NOT NULL ORDER BY pm.updated_at DESC LIMIT 1), NULLIF(btrim(${alias}.executor_name),''))`;
+	const normExpr=`lower(regexp_replace(btrim(${alias}.executor_name),'\\s+',' ','g'))`;
+	const tbActive=`pm.source_config_id=${alias}.source_config_id AND pm.active AND ${alias}.executor_user_id IS NOT NULL AND pm.teambition_user_id=${alias}.executor_user_id`;
+	const nameActive=`pm.source_config_id=${alias}.source_config_id AND pm.active AND ${alias}.executor_name IS NOT NULL AND pm.normalized_name=${normExpr}`;
+	const uniqueUser=(cond:string)=>`(SELECT count(DISTINCT pm.feishu_user_id||'|'||pm.feishu_id_type) FROM person_mappings pm WHERE ${cond})=1 AND EXISTS (SELECT 1 FROM person_mappings pm WHERE ${cond} AND pm.feishu_id_type='user_id')`;
+	const mappedName=(cond:string)=>`COALESCE((SELECT NULLIF(btrim(pm.teambition_display_name),'') FROM person_mappings pm WHERE ${cond} AND pm.feishu_id_type='user_id' ORDER BY pm.updated_at DESC LIMIT 1), NULLIF(btrim(${alias}.executor_name),''), (SELECT pm.feishu_user_id FROM person_mappings pm WHERE ${cond} AND pm.feishu_id_type='user_id' ORDER BY pm.updated_at DESC LIMIT 1))`;
+	return `CASE WHEN ${alias}.manual_owner_feishu_user_id IS NOT NULL THEN CASE WHEN ${alias}.manual_owner_feishu_id_type='user_id' THEN COALESCE(NULLIF(btrim(${alias}.manual_owner_name),''), ${alias}.manual_owner_feishu_user_id) ELSE NULL END WHEN EXISTS (SELECT 1 FROM person_mappings pm WHERE ${tbActive}) THEN CASE WHEN ${uniqueUser(tbActive)} THEN ${mappedName(tbActive)} ELSE NULL END WHEN EXISTS (SELECT 1 FROM person_mappings pm WHERE ${nameActive}) THEN CASE WHEN ${uniqueUser(nameActive)} THEN ${mappedName(nameActive)} ELSE NULL END ELSE NULL END`;
 }
 function executorNameFilterSql(param:string):string{
 	return `(lower(btrim(COALESCE(NULLIF(btrim(r.manual_owner_name),''), r.executor_name)))=lower(btrim(${param})) OR lower(btrim(r.executor_name))=lower(btrim(${param})))`;
@@ -509,7 +514,8 @@ async getPipelineCounts(pool?:SourcePool){
   )
   SELECT
     COUNT(*) FILTER (WHERE r.processing_state='active')::int AS total,
-    COUNT(*) FILTER (WHERE r.processing_state='active' AND r.pull_state='synced')::int AS pull_synced,
+    COUNT(*) FILTER (WHERE r.processing_state='active' AND r.pull_state IN ('synced','collected'))::int AS pull_synced,
+    COUNT(*) FILTER (WHERE r.processing_state='active' AND r.pull_state='failed')::int AS pull_failed,
     COUNT(*) FILTER (WHERE r.processing_state='active' AND r.analysis_state='analyzed')::int AS analysis_analyzed,
     COUNT(*) FILTER (WHERE r.processing_state='active' AND r.owner_state IN ('auto_mapped','manually_mapped','not_required'))::int AS owner_resolved,
     COUNT(*) FILTER (WHERE r.processing_state='active' AND r.push_state='pushed')::int AS push_pushed,
@@ -529,7 +535,7 @@ async getPipelineCounts(pool?:SourcePool){
   LEFT JOIN latest_analysis la ON la.requirement_id=r.id`,["rqsys-fixture-%",pool??"product"]);
   const row=rows[0]??{};
   return{
-    total:Number(row.total??0),pullSynced:Number(row.pull_synced??0),analysisAnalyzed:Number(row.analysis_analyzed??0),
+    total:Number(row.total??0),pullSynced:Number(row.pull_synced??0),pullFailed:Number(row.pull_failed??0),analysisAnalyzed:Number(row.analysis_analyzed??0),
     ownerResolved:Number(row.owner_resolved??0),pushPushed:Number(row.push_pushed??0),failed:Number(row.failed??0),
     pushFailed:Number(row.push_failed??0),pushPending:Number(row.push_pending??0),suppressed:Number(row.suppressed??0),
     priority:{
@@ -1303,6 +1309,22 @@ export class PostgresPriorityRuleRepository implements PriorityRuleRepository{
       if(!rows[0])throw new Error("Priority rule publish requires an existing draft version");
       if(auditEvent)await appendAuditInTransaction(c,auditEvent,id);
       await c.query("COMMIT");return priorityRule(rows[0]);
+    }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
+  }
+  async rollback(id:string,publishedAt:string,auditEvent?:AuditEventInput){
+    const c=await this.pool.connect();
+    try{
+      await c.query("BEGIN");await c.query("SELECT pg_advisory_xact_lock(hashtextextended('priority_rule_versions',0)) IS NULL AS lock_acquired");
+      const current=await c.query("SELECT version FROM priority_rule_versions WHERE status='published' ORDER BY version DESC LIMIT 1");
+      const fromVersion=current.rows[0]?.version===undefined?null:Number(current.rows[0].version);
+      await c.query("UPDATE priority_rule_versions SET status='retired' WHERE status='published' AND id<>$1",[id]);
+      const{rows}=await c.query("UPDATE priority_rule_versions SET status='published',published_at=$2 WHERE id=$1 AND status='retired' RETURNING *",[id,publishedAt]);
+      if(!rows[0])throw new Error("Priority rule rollback requires an existing retired version");
+      const rolledBack=priorityRule(rows[0]);
+      if(auditEvent){
+        await appendAuditInTransaction(c,{...auditEvent,safeDetails:{...auditEvent.safeDetails,fromVersion,toVersion:rolledBack.version}},id);
+      }
+      await c.query("COMMIT");return rolledBack;
     }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
   }
 }

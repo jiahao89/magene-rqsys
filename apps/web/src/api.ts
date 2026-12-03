@@ -68,6 +68,7 @@ export interface OwnerFlowRow {
 export interface OverviewMetrics {
   total: number;
   pullSynced: number;
+  pullFailed?: number;
   analysisAnalyzed: number;
   ownerResolved: number;
   pushPushed: number;
@@ -398,6 +399,10 @@ export function publishPriorityRule(id: string, fetcher: typeof fetch = fetch): 
   return postJson<PriorityRuleVersion>(`/api/rules/priority/${id}/publish`, null, fetcher);
 }
 
+export function rollbackPriorityRule(id: string, fetcher: typeof fetch = fetch): Promise<PriorityRuleVersion> {
+  return postJson<PriorityRuleVersion>(`/api/rules/priority/${id}/rollback`, null, fetcher);
+}
+
 export interface SourceConfigUpdate {
   projectName: string;
   enabled: boolean;
@@ -616,8 +621,8 @@ export function pushRequirement(id: string, fetcher: typeof fetch = fetch, idemp
   return postJson<{ requirementId: string; status: string }>(`/api/requirements/${id}/push`, null, fetcher, { "Idempotency-Key": idempotencyKey });
 }
 
-export async function setOwner(id: string, input: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; tbDisplayName?: string | null }, fetcher: typeof fetch = fetch): Promise<{ requirementId: string; ownerState: string; status: string }> {
-  const result = await putJson<{ requirementId: string; ownerState: string; status: string }>(`/api/requirements/${id}/owner`, input, fetcher);
+export async function setOwner(id: string, input: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; tbDisplayName?: string | null }, fetcher: typeof fetch = fetch): Promise<{ requirementId: string; ownerState: string; status: string; warning?: string }> {
+  const result = await putJson<{ requirementId: string; ownerState: string; status: string; warning?: string }>(`/api/requirements/${id}/owner`, input, fetcher);
   invalidateQueryCache(CACHE_KEYS.myRequirementCounts);
   return result;
 }
@@ -633,8 +638,8 @@ export async function setCollaborators(
   id: string,
   collaborators: RequirementCollaborator[],
   fetcher: typeof fetch = fetch,
-): Promise<{ requirementId: string; collaborators: RequirementCollaborator[]; status: string }> {
-  return putJson<{ requirementId: string; collaborators: RequirementCollaborator[]; status: string }>(
+): Promise<{ requirementId: string; collaborators: RequirementCollaborator[]; status: "queued" | "saved_pending_push" | "skipped_suppressed" | string }> {
+  return putJson<{ requirementId: string; collaborators: RequirementCollaborator[]; status: "queued" | "saved_pending_push" | "skipped_suppressed" | string }>(
     `/api/requirements/${id}/collaborators`,
     { collaborators },
     fetcher,
@@ -951,6 +956,7 @@ export interface BatchMutationResult {
   totalRequested: number;
   succeededIds: string[];
   failedItems: Array<{ id: string; message: string }>;
+  warningItems?: Array<{ id: string; message: string }>;
 }
 
 export async function batchUpdateWorkStatus(requirementIds: string[], workStatus: WorkStatus, fetcher: typeof fetch = fetch): Promise<BatchMutationResult> {

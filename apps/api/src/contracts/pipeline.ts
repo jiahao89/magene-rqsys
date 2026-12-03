@@ -75,8 +75,8 @@ export const RequirementListQuerySchema = z.object({
   limit: LimitSchema.default(25),
   cursor: CursorSchema.optional(),
 });
-// I3-2：CSV 导出复用列表筛选，但不接受分页参数（服务端固定上限 5000 条）。
-export const RequirementExportQuerySchema = RequirementListQuerySchema.omit({ limit: true, cursor: true });
+// I3-2：CSV 导出复用列表筛选，但不接受分页及「我的/回收站」参数（导出仅支持需求池/集团池全集）。
+export const RequirementExportQuerySchema = RequirementListQuerySchema.omit({ limit: true, cursor: true, mine: true, deleted: true });
 
 // PRD-40 (0038)：PATCH /api/requirements/:id/work-status 请求体
 export const WorkStatusUpdateSchema = z.strictObject({

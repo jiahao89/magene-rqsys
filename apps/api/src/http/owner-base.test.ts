@@ -233,11 +233,12 @@ test("push API permits Q1 empty-owner push when owner state is pending_mapping",
   assert.equal((h.queued() as { jobType: string }).jobType, "base_push");
 });
 
-test("PUT /api/requirements/:id/collaborators deduplicates collaborators, persists, and queues Base push", async () => {
+test("PUT /api/requirements/:id/collaborators deduplicates collaborators, persists, and queues Base push only when pushed & active", async () => {
   const h = deps();
   let saved: unknown = null;
   const repositories = h.dependencies.repositories as unknown as { requirements: Record<string, unknown> };
   const base = await (repositories.requirements.get as () => Promise<RequirementRecord | null>)();
+  repositories.requirements.get = async () => ({ ...base!, baseRecordId: "rec-1", pipeline: { ...base!.pipeline, push: "pushed" } });
   repositories.requirements.setCollaborators = async (_id: string, collaborators: unknown[]) => {
     saved = collaborators;
     return { ...base!, collaborators };
@@ -254,6 +255,7 @@ test("PUT /api/requirements/:id/collaborators deduplicates collaborators, persis
     }),
   }), h.dependencies);
   assert.equal(response.status, 200);
+  assert.equal((await response.json() as { status: string }).status, "queued");
   assert.deepEqual(saved, [
     { feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" },
     { feishuUserId: "ou_2", feishuIdType: "open_id", name: "李四" },
@@ -262,4 +264,44 @@ test("PUT /api/requirements/:id/collaborators deduplicates collaborators, persis
   assert.equal(queued.jobType, "base_push");
   assert.equal(queued.payload.syncCollaborators, true);
   assert.equal(queued.payload.collaboratorsChanged, true);
+
+  // 未推过 Base 的活跃需求：仅保存，不入队
+  const unpushed = deps();
+  (unpushed.dependencies.repositories as unknown as { requirements: Record<string, unknown> }).requirements.setCollaborators = async (_id: string, collaborators: unknown[]) => ({ ...base!, collaborators });
+  const unpushedRes = await handleApiRequest(new Request("http://localhost/api/requirements/req-1/collaborators", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ collaborators: [{ feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" }] }),
+  }), unpushed.dependencies);
+  assert.equal(unpushedRes.status, 200);
+  assert.equal((await unpushedRes.json() as { status: string }).status, "saved_pending_push");
+  assert.equal(unpushed.queued(), undefined);
+
+  // 已排除需求：仅保存，不入队
+  const suppressed = deps();
+  (suppressed.dependencies.repositories as unknown as { requirements: Record<string, unknown> }).requirements.get = async () => ({ ...base!, baseRecordId: "rec-1", processingState: "suppressed_duplicate", pipeline: { ...base!.pipeline, push: "pushed" } });
+  (suppressed.dependencies.repositories as unknown as { requirements: Record<string, unknown> }).requirements.setCollaborators = async (_id: string, collaborators: unknown[]) => ({ ...base!, collaborators });
+  const suppressedRes = await handleApiRequest(new Request("http://localhost/api/requirements/req-1/collaborators", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ collaborators: [{ feishuUserId: "ou_1", feishuIdType: "open_id", name: "张三" }] }),
+  }), suppressed.dependencies);
+  assert.equal(suppressedRes.status, 200);
+  assert.equal((await suppressedRes.json() as { status: string }).status, "skipped_suppressed");
+  assert.equal(suppressed.queued(), undefined);
+});
+
+test("PUT /api/requirements/:id/owner returns 200 enqueue_failed when owner saved but push enqueue fails", async () => {
+  const h = deps();
+  h.dependencies.repositories!.jobs!.enqueue = async () => { throw new Error("queue down"); };
+  const res = await handleApiRequest(new Request("http://localhost/api/requirements/req-1/owner", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ feishuUserId: "ou-user", feishuIdType: "open_id", tbDisplayName: "Ada" }),
+  }), h.dependencies);
+  assert.equal(res.status, 200);
+  const body = await res.json() as { ownerState: string; status: string; warning?: string };
+  assert.equal(body.ownerState, "manually_mapped");
+  assert.equal(body.status, "enqueue_failed");
+  assert.match(body.warning ?? "", /负责人已保存/);
 });

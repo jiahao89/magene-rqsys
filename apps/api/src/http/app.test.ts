@@ -630,7 +630,7 @@ test("audit list forwards an event-type filter and rejects malformed event types
  assert.equal(seen.length, 2);
 });
 test("exports the filtered requirement pool as CSV with escaping and a 5000-row cap", async () => {
- const base = { platformRequirementId: "RQ-000001", teambitionRequirementId: "tb-1", title: '=HYPERLINK("x,y")', executorName: "张三", currentScorePriority: "P1", priorityOverride: null, processingState: "active", pipeline: { pull: "synced", analysis: "analyzed", owner: "auto_mapped", push: "pushed" }, sourceType: "teambition", sourceVersion: 2, baseRecordId: "rec-1", sourceMissingSince: null, createdAt: "2026-10-08T00:00:00.000Z", updatedAt: "2026-10-09T00:00:00.000Z" };
+ const base = { platformRequirementId: "RQ-000001", teambitionRequirementId: "tb-1", title: '=HYPERLINK("x,y")', executorName: "张三", currentScorePriority: "P1", priorityOverride: null, processingState: "suppressed_duplicate", workStatus: "in_development", pipeline: { pull: "synced", analysis: "analyzed", owner: "auto_mapped", push: "pushed" }, sourceType: "teambition", sourceVersion: 2, baseRecordId: "rec-1", sourceMissingSince: null, createdAt: "2026-10-08T00:00:00.000Z", updatedAt: "2026-10-09T00:00:00.000Z" };
  const seen: Array<Record<string, unknown>> = [];
  const d = makeDependencies();
  const requirementsRepo = d.repositories!.requirements!;
@@ -647,11 +647,17 @@ test("exports the filtered requirement pool as CSV with escaping and a 5000-row 
  const bytes = new Uint8Array(await response.arrayBuffer());
  assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
- assert.match(text, /平台ID,TB需求ID,标题/);
+ assert.match(text, /平台ID,TB需求ID,标题,负责人,生效优先级,处理状态,重复处理/);
+ assert.match(text, /P1,开发中,已判定重复/);
  assert.match(text, /'"'=HYPERLINK\(""x,y""\)"|"'=HYPERLINK/);
  assert.equal(seen[0]?.q, "报表");
  assert.equal(seen[0]?.priority, "P1");
  assert.equal(response.headers.get("x-rq-truncated"), null);
+
+ const rejectMine = await handleApiRequest(new Request("http://localhost/api/requirements/export?mine=true"), d);
+ assert.equal(rejectMine.status, 400);
+ const rejectDeleted = await handleApiRequest(new Request("http://localhost/api/requirements/export?deleted=true"), d);
+ assert.equal(rejectDeleted.status, 400);
 
  const big = makeDependencies();
  const bigRepo = big.repositories!.requirements!;
@@ -1713,6 +1719,21 @@ test("P1 list returns total when provided by search, mine forwards workStatus, a
     totalRequested: 2,
     succeededIds: [reqId1],
     failedItems: [{ id: reqId2, message: "该需求已被他人删除" }],
+  });
+
+  // PR-18：负责人已落库但推送入队失败时，计入 succeededIds 并写入 warningItems，不再误报为 failedItems。
+  d.repositories!.jobs!.enqueue = async () => { throw new Error("queue unavailable"); };
+  const batchEnqueueFail = await handleApiRequest(new Request("http://localhost/api/requirements/batch-owner", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ requirementIds: [reqId1], feishuUserId: "u-9", feishuIdType: "user_id", tbDisplayName: "张三" }),
+  }), d);
+  assert.equal(batchEnqueueFail.status, 200);
+  assert.deepEqual(await batchEnqueueFail.json(), {
+    totalRequested: 1,
+    succeededIds: [reqId1],
+    failedItems: [],
+    warningItems: [{ id: reqId1, message: "负责人已保存，但飞书推送入队失败，请在详情页手动推送。" }],
   });
 });
 

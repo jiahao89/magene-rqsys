@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { normalizeOwnerName } from "../owner/mapping.js";
 import { analysisForceDedupeKey, analysisRetryDedupeKey, analysisRunningJobKeys } from "../scheduler/analysis-recovery.js";
 import { SourceProjectResolutionError, type FeishuUserDirectory, type FeishuUserSelectionResolver, type IdentityProvider, type TeambitionMemberDirectory, type TeambitionSourceProjectResolver } from "../application/ports.js";
-import { expandWorkStatusFilter, isIntakeComplete, normalizeScheduleTime } from "../domain/workflow.js";
+import { expandWorkStatusFilter, isIntakeComplete, normalizeScheduleTime, workStatusLabel } from "../domain/workflow.js";
 import { stableJson } from "../sync/hashes.js";
 import { RICE_CONFIG_VERSION, RICE_EFFORT_UNIT, RICE_IMPACT_LEVELS, RICE_REACH_UNIT, computeRiceScore } from "../beta/rice.js";
 import type { AuditEventRepository, AnalysisRunRepository, PipelineJobRepository, SourceConfigRepository, SyncBatchRepository, SyncItemRepository, PersonMappingRepository, RequirementQueryRepository, BasePushRunRepository, ModuleDictionaryRepository, PriorityRuleRepository, SourceSnapshotRepository, TeamDirectoryRepository, RequirementScoringRepository, RequirementAssessmentRepository, RequirementPrdPromptRepository } from "../application/repositories.js";
@@ -553,7 +553,7 @@ async function assignManualOwnerForRequirement(
   owner: { feishuUserId: string; feishuIdType: "open_id" | "user_id" | "union_id"; tbDisplayName?: string | null | undefined },
   actorId: string,
   now: string,
-): Promise<{ ok: true } | { ok: false; kind: "conflict" | "unavailable"; message: string }> {
+): Promise<{ ok: true; pushQueued: boolean; warning?: string } | { ok: false; kind: "conflict" | "unavailable"; message: string }> {
   if (!isIntakeComplete(req.pipeline.pull)) {
     return { ok: false, kind: "conflict", message: "同步尚未完成，暂不可分配负责人。" };
   }
@@ -572,9 +572,9 @@ async function assignManualOwnerForRequirement(
   try {
     await repositories.jobs.enqueue({ jobType: "base_push", dedupeKey: idempotencyKey, payload: { requirementId: req.id, sourceVersion: req.sourceVersion, analysisVersion, idempotencyKey, actorId }, availableAt: now });
   } catch {
-    return { ok: false, kind: "unavailable", message: "推送入队失败，请稍后重试。" };
+    return { ok: true, pushQueued: false, warning: "负责人已保存，但飞书推送入队失败，请在详情页手动推送。" };
   }
-  return { ok: true };
+  return { ok: true, pushQueued: true };
 }
 function dictionaryDto(d: ModuleDictionaryVersionRecord) { return { version: d.version, status: d.status, entries: d.entries, createdBy: d.createdBy, createdAt: d.createdAt, publishedAt: d.publishedAt }; }
 function priorityRuleDto(r: PriorityRuleVersionRecord) { return { id: r.id, version: r.version, status: r.status, rules: r.rules, validationEvidence: r.validationEvidence, createdBy: r.createdBy, createdAt: r.createdAt, publishedAt: r.publishedAt }; }
@@ -1171,6 +1171,31 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     const published = await repositories.priorityRules.publish(id, now, { id: crypto.randomUUID(), actorId: auth.actor.id, eventType: "priority_rule.published", entityType: "priority_rule", result: "succeeded", safeDetails: {}, occurredAt: now });
     return json(priorityRuleDto(published));
   }
+  const ruleRollbackMatch = url.pathname.match(/^\/api\/rules\/priority\/([^/]+)\/rollback$/);
+  if (method === "POST" && ruleRollbackMatch) {
+    const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
+    if (!repositories?.priorityRules?.rollback) return jsonError("DEPENDENCY_UNAVAILABLE");
+    const id = pathUuid(ruleRollbackMatch[1]!, dependencies);
+    if (!id) return jsonError("NOT_FOUND");
+    const existing = await repositories.priorityRules.get(id);
+    if (!existing) return jsonError("NOT_FOUND");
+    if (existing.status !== "retired") return jsonError("CONFLICT", "只有已停用的历史规则版本才能回滚启用。");
+    const activeRule = await repositories.priorityRules.getPublished();
+    const activeFormula = (activeRule?.rules as { formulaType?: unknown } | null | undefined)?.formulaType;
+    const targetFormula = (existing.rules as { formulaType?: unknown } | null | undefined)?.formulaType;
+    if (
+      typeof activeFormula === "string" && CALIBRATED_SCORING_FORMULAS.has(activeFormula)
+      && !(typeof targetFormula === "string" && CALIBRATED_SCORING_FORMULAS.has(targetFormula))
+    ) {
+      return jsonError("CONFLICT", "A confirmed v2/v3/v4 scoring rule is published; legacy v1 rules cannot be rolled back over it.");
+    }
+    const now = (dependencies.now ?? (() => new Date()))().toISOString();
+    const rolledBack = await repositories.priorityRules.rollback(id, now, {
+      id: crypto.randomUUID(), actorId: auth.actor.id, eventType: "priority_rule.rolled_back", entityType: "priority_rule", result: "succeeded",
+      safeDetails: { fromVersion: activeRule?.version ?? null, toVersion: existing.version }, occurredAt: now,
+    });
+    return json(priorityRuleDto(rolledBack));
+  }
   if (method === "GET" && url.pathname === "/api/mappings") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.people || !repositories.sources) return jsonError("DEPENDENCY_UNAVAILABLE");
@@ -1387,10 +1412,14 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     // 回收站恒为登录身份过滤（identityResolved=true）；我的需求在解析失败时已提前返回空页。
     return json(recycle || identityRequired ? { ...payload, identityResolved: true } : payload);
   }
-  // I3-2：需求池 CSV 导出。复用列表筛选（q/负责人/状态/优先级/批次/时间），忽略分页，上限 5000 条。
+  // I3-2 / PR-17：需求池 CSV 导出。复用列表筛选（q/负责人/状态/优先级/批次/时间），忽略分页，上限 5000 条。
+  // 显式拒绝 mine / deleted，避免调用方误导出全集；第 6 列「处理状态」输出 7 态中文，第 7 列「重复处理」输出未排除/已判定重复/已忽略。
   if (method === "GET" && url.pathname === "/api/requirements/export") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements) return jsonError("DEPENDENCY_UNAVAILABLE");
+    if (url.searchParams.has("mine") || url.searchParams.has("deleted")) {
+      return jsonError("VALIDATION_FAILED", "Export does not support mine or deleted filters.");
+    }
     const query = Object.fromEntries(url.searchParams.entries());
     const parsed = RequirementExportQuerySchema.safeParse(query); if (!parsed.success) return jsonError("VALIDATION_FAILED");
     const workStatuses = parsed.data.workStatus !== undefined ? expandWorkStatusFilter(parsed.data.workStatus) : undefined;
@@ -1404,12 +1433,18 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     });
     const truncated = page.items.length > exportLimit;
     const rows = page.items.slice(0, exportLimit);
-    const header = ["平台ID", "TB需求ID", "标题", "负责人", "生效优先级", "处理状态", "拉取", "分析", "负责人状态", "推送", "来源类型", "源版本", "Base记录ID", "来源已移除", "创建时间", "更新时间"];
+    const processingLabel = (state: RequirementRecord["processingState"]): string => {
+      if (state === "suppressed_duplicate") return "已判定重复";
+      if (state === "suppressed_ignored") return "已忽略";
+      return "未排除";
+    };
+    const header = ["平台ID", "TB需求ID", "标题", "负责人", "生效优先级", "处理状态", "重复处理", "拉取", "分析", "负责人状态", "推送", "来源类型", "源版本", "Base记录ID", "来源已移除", "创建时间", "更新时间"];
     const body = rows.map((item) => [
       item.platformRequirementId, item.teambitionRequirementId ?? "", item.title,
       item.manualOwner?.name ?? item.executorName ?? "",
       item.priorityOverride?.priority ?? item.currentScorePriority ?? "",
-      item.processingState ?? "active",
+      workStatusLabel(item.workStatus),
+      processingLabel(item.processingState),
       item.pipeline.pull, item.pipeline.analysis, item.pipeline.owner, item.pipeline.push,
       item.sourceType, item.sourceVersion, item.baseRecordId ?? "", item.sourceMissingSince ?? "",
       item.createdAt, item.updatedAt,
@@ -1494,19 +1529,24 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     const nowIso = (dependencies.now ?? (() => new Date()))().toISOString();
     const succeededIds: string[] = [];
     const failedItems: Array<{ id: string; message: string }> = [];
+    const warningItems: Array<{ id: string; message: string }> = [];
     for (const requirementId of uniqueIds) {
       try {
         const req = await repositories.requirements.get(requirementId);
         if (!req) { failedItems.push({ id: requirementId, message: "需求不存在" }); continue; }
         if (req.deletedAt) { failedItems.push({ id: requirementId, message: "需求已删除，请先还原" }); continue; }
         const res = await assignManualOwnerForRequirement(repositories, req, parsed.data, auth.actor.id, nowIso);
-        if ("kind" in res) failedItems.push({ id: requirementId, message: res.message });
-        else succeededIds.push(requirementId);
+        if ("kind" in res) {
+          failedItems.push({ id: requirementId, message: res.message });
+        } else {
+          succeededIds.push(requirementId);
+          if (!res.pushQueued && res.warning) warningItems.push({ id: requirementId, message: res.warning });
+        }
       } catch {
         failedItems.push({ id: requirementId, message: "指派负责人失败，请重试" });
       }
     }
-    return json({ totalRequested: uniqueIds.length, succeededIds, failedItems });
+    return json({ totalRequested: uniqueIds.length, succeededIds, failedItems, ...(warningItems.length > 0 ? { warningItems } : {}) });
   }
   if (method === "POST" && url.pathname === "/api/requirements/batch-delete") {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
@@ -2314,14 +2354,20 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     // 逐条负责人：只写需求本身，绝不改写 person_mappings（否则会改掉同 TB 执行人名下全部需求）；审计与状态同事务提交。
     const assignedResult = await assignManualOwnerForRequirement(repositories, req, body.data, auth.actor.id, now);
     if ("kind" in assignedResult) return assignedResult.kind === "conflict" ? jsonError("CONFLICT") : jsonError("DEPENDENCY_UNAVAILABLE");
-    return json({ requirementId: req.id, ownerState: "manually_mapped", status: "queued" });
+    return json({
+      requirementId: req.id,
+      ownerState: "manually_mapped",
+      status: assignedResult.pushQueued ? "queued" : "enqueue_failed",
+      ...(assignedResult.pushQueued || !assignedResult.warning ? {} : { warning: assignedResult.warning }),
+    });
   }
   const collaboratorsMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/collaborators$/);
   if (method === "PUT" && collaboratorsMatch) {
     const auth = await actorFor(request, dependencies); if ("response" in auth) return auth.response;
     if (!repositories?.requirements?.setCollaborators || !repositories.jobs || !repositories.audit) return jsonError("DEPENDENCY_UNAVAILABLE");
     const collabRequirementId = pathUuid(collaboratorsMatch[1]!, dependencies); if (!collabRequirementId) return jsonError("NOT_FOUND");
-    const req = await repositories.requirements.get(collabRequirementId); if (!req || req.deletedAt) return jsonError("NOT_FOUND");
+    const req = await repositories.requirements.get(collabRequirementId); if (!req) return jsonError("NOT_FOUND");
+    if (req.deletedAt) return jsonError("REQUIREMENT_DELETED", "该需求已删除，请先在回收站还原后再操作。");
     if (!isIntakeComplete(req.pipeline.pull)) return jsonError("CONFLICT");
     const body = CollaboratorsUpdateSchema.safeParse(await readJson(request)); if (!body.success) return jsonError("VALIDATION_FAILED");
     const seen = new Set<string>();
@@ -2346,6 +2392,14 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
       return jsonError("DEPENDENCY_UNAVAILABLE");
     }
     if (!updated) return jsonError("NOT_FOUND");
+    const savedCollaborators = updated.collaborators ?? deduped;
+    // PR-19：已排除需求只保存不推 Base；尚未推过 Base 的需求等待首次正常推送时同步，不提前建 Base 行。
+    if ((req.processingState ?? "active") !== "active") {
+      return json({ requirementId: req.id, collaborators: savedCollaborators, status: "skipped_suppressed" });
+    }
+    if (!req.baseRecordId && req.pipeline.push !== "pushed") {
+      return json({ requirementId: req.id, collaborators: savedCollaborators, status: "saved_pending_push" });
+    }
     const latestAnalysis = await repositories.analyses?.latest(req.id) ?? null;
     const analysisVersion = latestAnalysis?.analysisVersion ?? 0;
     const collabHash = createHash("sha256").update(deduped.map((c) => `${c.feishuIdType}:${c.feishuUserId}`).sort().join(",")).digest("hex").slice(0, 12);
@@ -2363,7 +2417,7 @@ async function routeApiRequest(request: Request, dependencies: ApiDependencies):
     } catch {
       return jsonError("DEPENDENCY_UNAVAILABLE");
     }
-    return json({ requirementId: req.id, collaborators: updated.collaborators ?? deduped, status: "queued" });
+    return json({ requirementId: req.id, collaborators: savedCollaborators, status: "queued" });
   }
   const pushMatch = url.pathname.match(/^\/api\/requirements\/([^/]+)\/push$/);
   if (method === "POST" && pushMatch) {

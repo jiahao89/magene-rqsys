@@ -148,3 +148,48 @@ test("validateAnalysisOutput and runAnalysis support triageScoring without legac
   assert.equal(completed.result?.priority, "P0");
   assert.ok(savedRun);
 });
+
+test("validateAnalysisOutput rejects missing triageScoring/scoring when calibrated rule is published", () => {
+  const baseOutput = {
+    module: "导航",
+    confidence: "高",
+    confidence_reason: "描述明确",
+    evidence: ["骑行中导航频繁闪退"],
+    facts: [{ text: "骑行中导航频繁闪退", evidence: "骑行中导航频繁闪退" }],
+    inferences: [{ text: "核心骑行流程受阻", ai_inference: true }],
+    missing_inputs: [],
+    blind_spots: [],
+    priority: null,
+    typeSuggestion: "质量修复",
+    audience: [],
+  };
+  const v4Rule = buildPriorityRule({
+    id: "11111111-1111-4111-8111-111111111111",
+    version: 4,
+    status: "published",
+    rules: { formulaType: TRIAGE_V4_FORMULA_TYPE, thresholds: { p0: 80, p1: 60, p2: 40 } },
+    validationEvidence: [],
+    createdBy: "pm",
+    createdAt: "2026-11-28T00:00:00.000Z",
+    publishedAt: "2026-11-28T00:00:00.000Z",
+  })!;
+  assert.throws(
+    () => validateAnalysisOutput(baseOutput, { dictionary: { version: 1, modules: ["导航"] }, priorityRule: v4Rule, sourceText: "骑行中导航频繁闪退" }),
+    /missing required triageScoring/,
+  );
+
+  const v3Rule = buildPriorityRule({
+    id: "22222222-2222-4222-8222-222222222222",
+    version: 3,
+    status: "published",
+    rules: { formulaType: "umsc_weighted_v3", thresholds: { p0: 45, p1: 25, p2: 10 } },
+    validationEvidence: [{ case: "c1" }],
+    createdBy: "pm",
+    createdAt: "2026-11-28T00:00:00.000Z",
+    publishedAt: "2026-11-28T00:00:00.000Z",
+  })!;
+  assert.throws(
+    () => validateAnalysisOutput(baseOutput, { dictionary: { version: 1, modules: ["导航"] }, priorityRule: v3Rule, sourceText: "骑行中导航频繁闪退" }),
+    /missing required scoring/,
+  );
+});

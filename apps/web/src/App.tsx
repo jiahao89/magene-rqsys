@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Activity, ArrowLeft, ArrowRight, Blocks, BookOpen, Building2, Check, CircleHelp, Clock3, Database, FolderSync, Gauge, Layers3, ListChecks, Menu, Moon, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Settings2, ShieldCheck, Sparkles, Sun, Trash2, UserRoundCheck, Users } from "lucide-react";
 import { Alert as ArcoAlert, Badge as ArcoBadge, Breadcrumb as ArcoBreadcrumb, Button as ArcoButton, Card as ArcoCard, Collapse as ArcoCollapse, Divider as ArcoDivider, Drawer as ArcoDrawer, Dropdown as ArcoDropdown, Empty as ArcoEmpty, Form as ArcoForm, Grid as ArcoGrid, Input as ArcoInput, InputNumber as ArcoInputNumber, Layout as ArcoLayout, Menu as ArcoMenu, Progress as ArcoProgress, Radio as ArcoRadio, Result as ArcoResult, Space as ArcoSpace, Statistic as ArcoStatistic, Table as ArcoTable, Tag as ArcoTag, Tooltip as ArcoTooltip, Typography as ArcoTypography } from "@arco-design/web-react";
-import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listSources, onUnauthorized, publishPriorityRule, runSync, type BatchSummary, type MonthlyNewPoint, type MyRequirementCounts, type OverviewMetrics, type OwnerFlowRow, type PriorityRuleVersion, type RequirementPool, type SourceConfig, type SyncExecutionMode } from "./api";
+import { ApiError, createPriorityRuleDraft, getMyRequirementCounts, getRequirement, getOverviewMetrics, isAbortError, listBatches, listPriorityRules, listSources, onUnauthorized, publishPriorityRule, rollbackPriorityRule, runSync, type BatchSummary, type MonthlyNewPoint, type MyRequirementCounts, type OverviewMetrics, type OwnerFlowRow, type PriorityRuleVersion, type RequirementPool, type SourceConfig, type SyncExecutionMode } from "./api";
 import { CACHE_KEYS, invalidateQueryCache } from "./cache";
+import { ConfirmModal } from "./confirm-modal";
 import { API_ERROR_TEXT, PanelErrorBoundary, PublishStatusChip, type LoadState } from "./panel-shared";
 import { SkeletonBlock, SkeletonCards, SkeletonTableRows } from "./skeleton";
 import { readRequirementDeepLink } from "./deep-link";
@@ -1099,6 +1100,8 @@ function PipelineHealthCard({
   onOpenOps: () => void;
 }) {
   const pullSynced = metrics?.pullSynced ?? 0;
+  const pullFailed = metrics?.pullFailed ?? 0;
+  const pullPending = Math.max(0, total - pullSynced - pullFailed);
   const analysisAnalyzed = metrics?.analysisAnalyzed ?? 0;
   const ownerResolved = metrics?.ownerResolved ?? 0;
   const pushPushed = metrics?.pushPushed ?? 0;
@@ -1122,9 +1125,13 @@ function PipelineHealthCard({
       detail: "TB 与多来源收录",
       value: pullSynced,
       icon: FolderSync,
-      progressStatus: metrics && total > 0 && pullSynced >= total ? "success" : "normal",
-      action: metrics && pullSynced < total ? { label: "同步异常", tone: "warn", filters: { pull: "failed" } } : undefined,
-      okTag: metrics && total > 0 && pullSynced >= total ? "全部正常" : undefined,
+      progressStatus: metrics && pullFailed > 0 ? "error" : metrics && pullPending > 0 ? "warning" : metrics && total > 0 && pullSynced >= total ? "success" : "normal",
+      action: metrics && pullFailed > 0
+        ? { label: `同步异常 ${pullFailed}`, tone: "danger", filters: { pull: "failed" } }
+        : metrics && pullPending > 0
+          ? { label: `待同步 ${pullPending}`, tone: "warn", filters: { pull: "pending" } }
+          : undefined,
+      okTag: metrics && pullFailed === 0 && total > 0 && pullSynced >= total ? "全部正常" : undefined,
     },
     {
       key: "analysis",
@@ -1368,8 +1375,10 @@ function RulesPanel() {
   const [evidenceInput, setEvidenceInput] = useState("");
   const [v4Thresholds, setV4Thresholds] = useState<{ p0: number | undefined; p1: number | undefined; p2: number | undefined }>({ p0: 80, p1: 60, p2: 40 });
   const [quarterlyFocusInput, setQuarterlyFocusInput] = useState("");
+  const [rollbackTarget, setRollbackTarget] = useState<PriorityRuleVersion | null>(null);
   // v2/v3/v4 是已确认的校准公式：生效期间 API 拒绝发布任何 v1 草稿，界面必须提前说明而不是让人点了才收到 409。
   const activeCalibrated = rules.some((rule) => rule.status === "published" && (rule.rules.formulaType === "umsc_weighted_v2" || rule.rules.formulaType === "umsc_weighted_v3" || rule.rules.formulaType === "pragmatic_triage_v4"));
+  const activeRuleVersion = rules.find((rule) => rule.status === "published")?.version ?? null;
 
   const loadControllerRef = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
@@ -1425,23 +1434,41 @@ function RulesPanel() {
     {
       title: "操作",
       dataIndex: "id",
-      width: 110,
+      width: 130,
       render: (_value: unknown, rule: PriorityRuleVersion) => {
         const isCalibrated = rule.rules.formulaType === "umsc_weighted_v2" || rule.rules.formulaType === "umsc_weighted_v3" || rule.rules.formulaType === "pragmatic_triage_v4";
         const blocked = activeCalibrated && !isCalibrated;
-        return rule.status === "draft" && (
-          <ArcoTooltip content={blocked ? "v2/v3/v4 公式生效期间不能发布 v1 规则" : ""} disabled={!blocked}>
-            <ArcoButton
-              type="primary"
-              htmlType="button"
-              size="small"
-              onClick={() => void withFeedback(async () => { await publishPriorityRule(rule.id); return `规则 v${rule.version} 已发布`; })}
-              disabled={busy || blocked}
-            >
-              发布
-            </ArcoButton>
-          </ArcoTooltip>
-        );
+        if (rule.status === "draft") {
+          return (
+            <ArcoTooltip content={blocked ? "v2/v3/v4 公式生效期间不能发布 v1 规则" : ""} disabled={!blocked}>
+              <ArcoButton
+                type="primary"
+                htmlType="button"
+                size="small"
+                onClick={() => void withFeedback(async () => { await publishPriorityRule(rule.id); return `规则 v${rule.version} 已发布`; })}
+                disabled={busy || blocked}
+              >
+                发布
+              </ArcoButton>
+            </ArcoTooltip>
+          );
+        }
+        if (rule.status === "retired") {
+          return (
+            <ArcoTooltip content={blocked ? "v2/v3/v4 公式生效期间不能回滚到 v1 规则" : ""} disabled={!blocked}>
+              <ArcoButton
+                type="secondary"
+                htmlType="button"
+                size="small"
+                onClick={() => setRollbackTarget(rule)}
+                disabled={busy || blocked}
+              >
+                回退到此版
+              </ArcoButton>
+            </ArcoTooltip>
+          );
+        }
+        return null;
       },
     },
   ], [activeCalibrated, busy, withFeedback]);
@@ -1583,6 +1610,24 @@ function RulesPanel() {
           />
         }
         columns={ruleColumns}
+      />
+      <ConfirmModal
+        visible={rollbackTarget !== null}
+        title="确认回退评分规则？"
+        description={rollbackTarget
+          ? `确认将规则回退到 v${rollbackTarget.version}？${activeRuleVersion !== null ? `当前生效的 v${activeRuleVersion} 将转为已停用；` : ""}回退仅影响后续新分析，历史评分与优先级保持不变。`
+          : ""}
+        okText="确认回退"
+        onOk={() => {
+          const target = rollbackTarget;
+          setRollbackTarget(null);
+          if (!target) return;
+          void withFeedback(async () => {
+            await rollbackPriorityRule(target.id);
+            return `已回退并启用规则 v${target.version}`;
+          });
+        }}
+        onCancel={() => setRollbackTarget(null)}
       />
     </ArcoCard>
   );

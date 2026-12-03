@@ -6,7 +6,7 @@ import { TRIAGE_V4_FORMULA_TYPE } from "./scoring-v4.js";
 export const DEFAULT_MODEL = "deepseek-flash";
 /** 配置缺失时的统一报错：不静默回落到任何默认地址，避免把请求打到非预期供应商。 */
 export const AI_BASE_URL_MISSING_MESSAGE = "AI provider base URL is not configured (AI_BASE_URL).";
-const DEFAULT_TIMEOUT_MS = 20_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_TEMPERATURE = 0;
 const DEFAULT_PROMPT_VERSION = "rq-analysis-v4";
 const MAX_EVIDENCE_SEGMENT_LENGTH = 240;

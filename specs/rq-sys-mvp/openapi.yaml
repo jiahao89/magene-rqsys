@@ -400,7 +400,12 @@ paths:
   /api/requirements/export:
     get:
       summary: Export the filtered requirement pool as CSV (max 5000 rows)
-      description: Reuses the list filters and ignores pagination. Cells are RFC 4180 escaped and formula-injection neutralized; UTF-8 BOM for Excel. Exports only the requested pool.
+      description: >-
+        Reuses the list filters and ignores pagination. Cells are RFC 4180 escaped and
+        formula-injection neutralized; UTF-8 BOM for Excel. Exports only the requested pool.
+        Column 6「处理状态」outputs the 7-state Chinese workStatus label (待分析…已上线) and
+        column 7「重复处理」outputs 未排除 / 已判定重复 / 已忽略. Parameters `mine` and `deleted`
+        are rejected with 400 VALIDATION_FAILED.
       parameters:
         - $ref: '#/components/parameters/Pool'
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
@@ -1446,7 +1451,18 @@ paths:
                 tbDisplayName: { type: [string, 'null'] }
               required: [feishuUserId, feishuIdType]
       responses:
-        '200': { description: Mapping saved and push queued }
+        '200':
+          description: Mapping saved (push queued or warning when enqueue failed)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requirementId, ownerState, status]
+                properties:
+                  requirementId: { type: string, format: uuid }
+                  ownerState: { type: string, enum: [manually_mapped] }
+                  status: { type: string, enum: [queued, enqueue_failed] }
+                  warning: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1468,6 +1484,49 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The requirement has no manual owner, or is not synced. REQUIREMENT_DELETED when the requirement is logically deleted; restore it first (0034). }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/requirements/{id}/collaborators:
+    put:
+      summary: Set requirement collaborators (0037 / PR-19)
+      description: >-
+        Replaces the requirement's collaborators list (deduplicated by feishuUserId, max 20)
+        and records `requirement.collaborators_updated` audit with `{ sourceVersion, count }`.
+        Queues a Base push only when the requirement is active and has an existing Base record;
+        unpushed active requirements return `saved_pending_push` (synced on the first normal push),
+        and suppressed requirements return `skipped_suppressed` without queueing Base push.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [collaborators]
+              additionalProperties: false
+              properties:
+                collaborators:
+                  type: array
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/RequirementCollaborator' }
+      responses:
+        '200':
+          description: Collaborators saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requirementId, collaborators, status]
+                properties:
+                  requirementId: { type: string, format: uuid }
+                  collaborators:
+                    type: array
+                    items: { $ref: '#/components/schemas/RequirementCollaborator' }
+                  status: { type: string, enum: [queued, saved_pending_push, skipped_suppressed] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Requirement intake is incomplete, or REQUIREMENT_DELETED when logically deleted. }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/requirements/{id}/push:
     post:
       summary: Queue a Feishu Base push retry; the queue deduplicates by source and analysis version
@@ -1989,6 +2048,22 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: 'Rule version exists but is not a draft, or publishing a legacy v1 rule would override an active v2 formula'
+  /api/rules/priority/{id}/rollback:
+    post:
+      summary: Roll back to a retired priority rule version; retires the currently published version (PR-16)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Rolled-back rule version is now published
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PriorityRuleVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'Rule version is not retired, or rolling back to a legacy v1 rule while a calibrated formula is active'
 components:
   securitySchemes:
     bearerAuth:
@@ -2115,7 +2190,14 @@ components:
       type: object
       properties:
         total: { type: integer, minimum: 0 }
-        pullSynced: { type: integer, minimum: 0 }
+        pullSynced:
+          type: integer
+          minimum: 0
+          description: 已完成收录的活跃需求数（含 TB 同步 synced 与手工/收集表/聊天粘贴 collected）。
+        pullFailed:
+          type: integer
+          minimum: 0
+          description: 仅拉取/同步失败（pull_state = failed）的活跃需求数。
         analysisAnalyzed: { type: integer, minimum: 0 }
         ownerResolved: { type: integer, minimum: 0 }
         pushPushed: { type: integer, minimum: 0 }
@@ -2692,6 +2774,14 @@ components:
         validationEvidence: { type: array, items: { type: object, additionalProperties: true } }
       required: [rules]
       additionalProperties: false
+    RequirementCollaborator:
+      type: object
+      required: [feishuUserId, feishuIdType]
+      additionalProperties: false
+      properties:
+        feishuUserId: { type: string, minLength: 1, maxLength: 128 }
+        feishuIdType: { type: string, enum: [open_id, user_id, union_id] }
+        name: { type: [string, 'null'], maxLength: 100 }
     BatchMutationResult:
       type: object
       required: [totalRequested, succeededIds, failedItems]
@@ -2702,6 +2792,15 @@ components:
           items: { type: string, format: uuid }
         failedItems:
           type: array
+          items:
+            type: object
+            required: [id, message]
+            properties:
+              id: { type: string, format: uuid }
+              message: { type: string }
+        warningItems:
+          type: array
+          description: Items whose primary mutation (e.g. manual owner save) succeeded while follow-up async push enqueue failed.
           items:
             type: object
             required: [id, message]

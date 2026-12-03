@@ -351,16 +351,18 @@ test("overview aggregation excludes synthetic fixtures and maps database counts"
   const pool = {
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
-      return { rows: [{ total: "311", pull_synced: "311", analysis_analyzed: "0", owner_resolved: "0", push_pushed: "0", failed: "0", push_failed: "0", push_pending: "0", priority_p0: "2", priority_p1: "3", priority_p2: "4", priority_p3: "5", priority_scored: "6", priority_legacy: "7", priority_unscored: "298", suppressed: "9" }], rowCount: 1 };
+      return { rows: [{ total: "311", pull_synced: "311", pull_failed: "1", analysis_analyzed: "0", owner_resolved: "0", push_pushed: "0", failed: "0", push_failed: "0", push_pending: "0", priority_p0: "2", priority_p1: "3", priority_p2: "4", priority_p3: "5", priority_scored: "6", priority_legacy: "7", priority_unscored: "298", suppressed: "9" }], rowCount: 1 };
     },
     connect: async () => { throw new Error("not used"); },
   } as never;
   const store = new PostgresRepositories(pool);
   assert.deepEqual(await store.requirements.getPipelineCounts(), {
-    total: 311, pullSynced: 311, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0, pushFailed: 0, pushPending: 0, suppressed: 9,
+    total: 311, pullSynced: 311, pullFailed: 1, analysisAnalyzed: 0, ownerResolved: 0, pushPushed: 0, failed: 0, pushFailed: 0, pushPending: 0, suppressed: 9,
     priority: { P0: 2, P1: 3, P2: 4, P3: 5, scored: 6, legacy: 7, unscored: 298 },
   });
   assert.match(calls[0]!.sql, /GROUP BY|FILTER/);
+  assert.match(calls[0]!.sql, /pull_state IN \('synced','collected'\)/);
+  assert.match(calls[0]!.sql, /pull_state='failed'\)::int AS pull_failed/);
   assert.match(calls[0]!.sql, /teambition_requirement_id NOT LIKE \$1/);
   assert.deepEqual(calls[0]!.values, ["rqsys-fixture-%", "product"]);
 });
@@ -995,7 +997,8 @@ test("unassigned search and filtered sourceCounts align with overview unassigned
   await store.requirements.search({ unassigned: true, source: "web_manual", limit: 25 });
   const searchSql = calls[0]!.sql;
   const searchValues = calls[0]!.values as unknown[];
-  assert.match(searchSql, /COALESCE\(NULLIF\(btrim\(r\.manual_owner_name\),''\).*IS NULL/);
+  assert.match(searchSql, /CASE WHEN r\.manual_owner_feishu_user_id IS NOT NULL.*IS NULL/);
+  assert.match(searchSql, /pm\.feishu_id_type='user_id'/);
   assert.equal(searchSql.includes("r.owner_state=$5") && searchValues[4] === "pending_mapping", false);
   const searchMax = Math.max(...[...searchSql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
   assert.equal(searchValues.length, searchMax);
@@ -1007,7 +1010,7 @@ test("unassigned search and filtered sourceCounts align with overview unassigned
   });
   const countSql = calls[1]!.sql;
   const countValues = calls[1]!.values as unknown[];
-  assert.match(countSql, /COALESCE\(NULLIF\(btrim\(r\.manual_owner_name\),''\).*IS NULL/);
+  assert.match(countSql, /CASE WHEN r\.manual_owner_feishu_user_id IS NOT NULL.*IS NULL/);
   assert.match(countSql, /r\.work_status = ANY\(/);
   assert.match(countSql, /r\.deleted_at IS NULL/);
   const countMax = Math.max(...[...countSql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));

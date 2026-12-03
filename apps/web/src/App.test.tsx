@@ -117,6 +117,36 @@ describe("RQ-Sys local workbench", () => {
     expect(params.get("ownerState")).toBeNull();
   });
 
+  it("distinguishes pending pull from actual pull failures in PipelineHealthCard", async () => {
+    let pullFailed = 0;
+    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
+      if (path.startsWith("/api/overview/metrics")) {
+        return Response.json({
+          counts: { total: 10, pullSynced: 8, pullFailed, analysisAnalyzed: 10, ownerResolved: 10, pushPushed: 10, pushFailed: 0, pushPending: 0, failed: pullFailed, suppressed: 0 },
+        });
+      }
+      return Response.json({ items: [], nextCursor: null });
+    });
+
+    const first = render(<App />);
+    expect(await screen.findByRole("button", { name: "待同步 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /同步异常/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "待同步 2" }));
+    await waitFor(() => expect(window.location.hash).toBe("#requirements"));
+    expect(new URLSearchParams(window.location.search).get("pull")).toBe("pending");
+    first.unmount();
+
+    window.history.replaceState(null, "", "/#overview");
+    pullFailed = 2;
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "同步异常 2" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "同步异常 2" }));
+    await waitFor(() => expect(window.location.hash).toBe("#requirements"));
+    expect(new URLSearchParams(window.location.search).get("pull")).toBe("failed");
+  });
+
   it("keeps the overview rendered when the metrics request fails", async () => {
     fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
       const path = typeof input === "string" ? input : new Request(input).url;
@@ -693,5 +723,53 @@ describe("RQ-Sys local workbench", () => {
     expect(await screen.findByRole("heading", { name: "把散落的需求收进来，让每条都有人跟、有依据、可追踪" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "RQ-Sys 三层解耦架构动效图" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "版本演进路径与能力边界" })).toBeInTheDocument();
+  });
+
+  it("allows rolling back to a retired calibrated priority rule from the Rules page", async () => {
+    let rulesState = [
+      {
+        id: "rule-4",
+        version: 4,
+        status: "published",
+        rules: { formulaType: "pragmatic_triage_v4", thresholds: { p0: 80, p1: 60, p2: 40 } },
+        validationEvidence: [],
+        createdBy: "pm",
+        createdAt: "2026-11-28T00:00:00.000Z",
+        publishedAt: "2026-11-28T00:00:00.000Z",
+      },
+      {
+        id: "rule-3",
+        version: 3,
+        status: "retired",
+        rules: { formulaType: "umsc_weighted_v3", thresholds: { p0: 45, p1: 25, p2: 10 } },
+        validationEvidence: [{ case: "c1" }],
+        createdBy: "pm",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        publishedAt: "2026-11-01T00:00:00.000Z",
+      },
+    ];
+    let rollbackCalled = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/health/ready") return Response.json({ status: "ready" });
+      if (path === "/api/rules/priority" && (!init?.method || init.method === "GET")) {
+        return Response.json({ items: rulesState });
+      }
+      if (path === "/api/rules/priority/rule-3/rollback" && init?.method === "POST") {
+        rollbackCalled = true;
+        rulesState = rulesState.map((r) => (r.id === "rule-3" ? { ...r, status: "published" } : { ...r, status: "retired" }));
+        return Response.json(rulesState[1]);
+      }
+      return Response.json({ items: [], nextCursor: null });
+    });
+
+    window.location.hash = "#rules";
+    render(<App />);
+    const rollbackBtn = await screen.findByRole("button", { name: "回退到此版" });
+    fireEvent.click(rollbackBtn);
+    expect(await screen.findByText("确认回退评分规则？")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认回退" }));
+    await waitFor(() => expect(rollbackCalled).toBe(true));
+    expect(await screen.findByText("已回退并启用规则 v3")).toBeInTheDocument();
   });
 });

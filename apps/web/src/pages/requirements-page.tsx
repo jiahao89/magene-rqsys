@@ -730,22 +730,25 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     setQuickAssignBusy(true);
     setActionError(null);
     try {
-      await setOwner(target.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
+      const result = await setOwner(target.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
+      const enqueueFailed = result.status === "enqueue_failed";
       setRows((prev) => prev.map((row) => row.id === target.id ? {
         ...row,
         ownerName: user.name,
         manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: new Date().toISOString() },
-        pipeline: { ...row.pipeline, owner: "manually_mapped", push: "pending" },
+        pipeline: { ...row.pipeline, owner: "manually_mapped", ...(enqueueFailed ? {} : { push: "pending" }) },
       } : row));
       setPreviewDetail((prev) => prev && prev.id === target.id ? {
         ...prev,
         ownerName: user.name,
         manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: new Date().toISOString() },
-        pipeline: { ...prev.pipeline, owner: "manually_mapped", push: "pending" },
+        pipeline: { ...prev.pipeline, owner: "manually_mapped", ...(enqueueFailed ? {} : { push: "pending" }) },
       } : prev);
       setQuickAssignRow(null);
       setNoticeAction(null);
-      setNotice(`已指派负责人为 ${user.name}，并加入飞书推送队列`);
+      setNotice(enqueueFailed
+        ? `已指派负责人为 ${user.name}（${result.warning ?? "飞书推送入队失败，请在详情页手动推送"}）`
+        : `已指派负责人为 ${user.name}，并加入飞书推送队列`);
       if (!mine) loadSourceCounts(appliedFiltersRef.current);
       onRequirementChanged?.();
       onRefresh();
@@ -765,6 +768,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
   const aggregateBatchResults = (results: BatchMutationResult[]) => ({
     succeededIds: results.flatMap((r) => r.succeededIds),
     failedItems: results.flatMap((r) => r.failedItems),
+    warningItems: results.flatMap((r) => r.warningItems ?? []),
   });
 
   const handleBatchWorkStatus = async (nextStatus: WorkStatus) => {
@@ -805,16 +809,17 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       for (const batch of chunkIds(selectedIds)) {
         results.push(await batchAssignOwner(batch, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name }));
       }
-      const { succeededIds, failedItems } = aggregateBatchResults(results);
+      const { succeededIds, failedItems, warningItems } = aggregateBatchResults(results);
       setBatchAssignOpen(false);
       if (succeededIds.length > 0) {
         const okSet = new Set(succeededIds);
+        const warningSet = new Set(warningItems.map((item) => item.id));
         const nowIso = new Date().toISOString();
         setRows((prev) => prev.map((row) => okSet.has(row.id) ? {
           ...row,
           ownerName: user.name,
           manualOwner: { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, name: user.name, assignedAt: nowIso },
-          pipeline: { ...row.pipeline, owner: "manually_mapped", push: "pending" },
+          pipeline: { ...row.pipeline, owner: "manually_mapped", ...(warningSet.has(row.id) ? {} : { push: "pending" }) },
         } : row));
         if (!mine) loadSourceCounts(appliedFiltersRef.current);
         onRequirementChanged?.();
@@ -822,7 +827,11 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
       }
       if (failedItems.length > 0) {
         setSelectedIds(failedItems.map((item) => item.id));
-        setNotice(`已指派 ${succeededIds.length} 条为 ${user.name}，${failedItems.length} 条失败（${failedItems[0]?.message ?? "请检查"}）`);
+        const warnText = warningItems.length > 0 ? `；另有 ${warningItems.length} 条负责人已生效但推送入队失败` : "";
+        setNotice(`已指派 ${succeededIds.length} 条为 ${user.name}${warnText}，${failedItems.length} 条失败（${failedItems[0]?.message ?? "请检查"}）`);
+      } else if (warningItems.length > 0) {
+        setSelectedIds([]);
+        setNotice(`已为选中的 ${succeededIds.length} 条需求指派负责人为 ${user.name}（其中 ${warningItems.length} 条飞书推送入队失败，可进详情手动推送）`);
       } else {
         setSelectedIds([]);
         setNotice(`已为选中的 ${succeededIds.length} 条需求指派负责人为 ${user.name}，并加入推送队列`);
@@ -3493,7 +3502,9 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
             const ok = await onAct(async () => {
               const result = await setOwner(detail.id, { feishuUserId: user.feishuUserId, feishuIdType: user.feishuIdType, tbDisplayName: user.name });
               nextOwnerState = result.ownerState as RequirementSummary["pipeline"]["owner"];
-              return `${user.name} 负责人已${ownerMapped ? "变更" : "分配"}（${pipelineLabel("owner", result.ownerState)}），推送已排队`;
+              return result.status === "enqueue_failed"
+                ? `${user.name} 负责人已${ownerMapped ? "变更" : "分配"}（${result.warning ?? "推送入队失败，请点击手动推送"}）`
+                : `${user.name} 负责人已${ownerMapped ? "变更" : "分配"}（${pipelineLabel("owner", result.ownerState)}），推送已排队`;
             }, detail.id, (row) => ({
               ...row,
               ownerName: user.name,
@@ -3514,6 +3525,16 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
               await onAct(async () => {
                 const result = await setCollaborators(detail.id, nextCollaborators);
                 savedList = result.collaborators;
+                if (result.status === "saved_pending_push") {
+                  return savedList.length > 0
+                    ? `已保存 ${savedList.length} 位关联参与人（将在首次推送 Base 时一并同步）`
+                    : "已清空关联参与人（将在首次推送 Base 时一并同步）";
+                }
+                if (result.status === "skipped_suppressed") {
+                  return savedList.length > 0
+                    ? `已保存 ${savedList.length} 位关联参与人（该需求已排除，不同步飞书 Base）`
+                    : "已清空关联参与人（该需求已排除，不同步飞书 Base）";
+                }
                 return savedList.length > 0
                   ? `已保存 ${savedList.length} 位关联参与人，Base 推送已排队`
                   : "已清空关联参与人，Base 推送已排队";

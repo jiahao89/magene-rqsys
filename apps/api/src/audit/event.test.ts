@@ -271,3 +271,27 @@ test("评估修复事件在审计 action 白名单内且能通过 schema 校验"
   assert.equal(event.eventType, "assessment.output_repaired");
   assert.deepEqual(parseAuditEvent(event).safeDetails, { version: 2, promptVersion: "rq-assessment-v1", repairs: "keys", model: "deepseek-flash" });
 });
+
+test("协作人变更与评分规则回滚事件在白名单内且保留 count/fromVersion/toVersion", () => {
+  const collabEvent = createAuditEvent({
+    actor: "actor-1",
+    action: "requirement.collaborators_updated",
+    entityType: "requirement",
+    entityId: "11111111-1111-4111-8111-111111111111",
+    result: "succeeded",
+    occurredAt: "2026-12-03T00:00:00.000Z",
+    safeDetails: { sourceVersion: 2, count: 3 },
+  });
+  assert.deepEqual(parseAuditEvent(collabEvent).safeDetails, { sourceVersion: 2, count: 3 });
+
+  const rollbackEvent = createAuditEvent({
+    actor: "actor-1",
+    action: "priority_rule.rolled_back",
+    entityType: "priority_rule",
+    entityId: "22222222-2222-4222-8222-222222222222",
+    result: "succeeded",
+    occurredAt: "2026-12-03T00:00:00.000Z",
+    safeDetails: { fromVersion: 4, toVersion: 3 },
+  });
+  assert.deepEqual(parseAuditEvent(rollbackEvent).safeDetails, { fromVersion: 4, toVersion: 3 });
+});

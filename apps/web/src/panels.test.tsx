@@ -3778,4 +3778,89 @@ describe("P1 需求池效率升级（总数、批量操作与快速预览抽屉�
     await chooseArcoOption("TB负责人筛选", "未分配负责人");
     await waitFor(() => expect(requestedUrls.some((u) => u.includes("/api/requirements?") && u.includes("unassigned=true") && u.includes("source=web_manual"))).toBe(true));
   });
+
+  it("batch owner assignment updates succeededIds with warningItems and shows honest collaborator save messages", async () => {
+    const req1 = {
+      id: "req-batch-1",
+      sourceRequirementId: "tb-b1",
+      sourceType: "teambition" as const,
+      sourceChannel: null,
+      title: "批量指派测试需求",
+      processingState: "active" as const,
+      workStatus: "pending_analysis" as const,
+      pipeline: { pull: "synced", analysis: "analyzed", owner: "pending_mapping", push: "pending" },
+      ownerName: null,
+      manualOwner: null,
+      collaborators: [],
+      baseRecordId: null,
+      sourceUrl: null,
+      sourceMissingSince: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const detail = {
+      ...req1,
+      platformRequirementId: "RQ-000901",
+      description: "测试详情",
+      audience: { tags: [], confirmed: false, version: 0 },
+      sourceVersion: 1,
+      pool: "product" as const,
+      source: {},
+      analysis: null,
+      analyses: [],
+      scoring: null,
+      duplicates: [],
+      similarItems: [],
+      resolution: null,
+      scoreHistory: [],
+      priorityOverride: null,
+      analysisContext: null,
+    };
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path.startsWith("/api/requirements/source-counts")) return jsonOk({ counts: { teambition: 1, web_manual: 0, base_form: 0, chat_paste: 0, all: 1 } });
+      if (path.startsWith("/api/requirements?")) return jsonOk({ items: [req1], nextCursor: null, total: 1 });
+      if (path === "/api/team/people") return jsonOk({ items: [{ name: "张三" }] });
+      if (path === "/api/mappings") {
+        return jsonOk({
+          items: [{ id: "m1", teambitionUserId: "tb1", teambitionDisplayName: "张三", feishuUserId: "ou_a", feishuIdType: "open_id", matchMethod: "manual", createdBy: "u1", updatedAt: "2026-12-01T00:00:00.000Z" }],
+        });
+      }
+      if (path === "/api/requirements/batch-owner" && init?.method === "POST") {
+        return jsonOk({
+          totalRequested: 1,
+          succeededIds: ["req-batch-1"],
+          failedItems: [],
+          warningItems: [{ id: "req-batch-1", message: "负责人已保存，但飞书推送入队失败，请在详情页手动推送。" }],
+        });
+      }
+      if (path === "/api/requirements/req-batch-1/collaborators" && init?.method === "PUT") {
+        return jsonOk({
+          requirementId: "req-batch-1",
+          collaborators: [{ feishuUserId: "ou_a", feishuIdType: "open_id", name: "张三" }],
+          status: "saved_pending_push",
+        });
+      }
+      if (path === "/api/requirements/req-batch-1") return jsonOk(detail);
+      return jsonOk({ items: [], nextCursor: null });
+    });
+
+    render(<RequirementsPanel onRefresh={() => undefined} />);
+    await screen.findByText("批量指派测试需求");
+    const checkboxes = screen.getAllByRole("checkbox");
+    fireEvent.click(checkboxes[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "批量指派负责人" }));
+    await chooseArcoOption("选择负责人", "张三");
+    fireEvent.click(screen.getByRole("button", { name: "确认批量指派" }));
+    expect(await screen.findByText(/飞书推送入队失败，可进详情手动推送/)).toBeInTheDocument();
+    // 批量条自动收起，说明 warningItems 不留在 failedItems 选择中
+    expect(screen.queryByRole("button", { name: "批量指派负责人" })).not.toBeInTheDocument();
+
+    // 进入详情保存关联参与人，验证未推送需求提示 saved_pending_push 文案
+    fireEvent.click(screen.getByText("批量指派测试需求"));
+    fireEvent.click(await screen.findByRole("button", { name: "分配 / 变更负责人" }));
+    await chooseArcoOption("选择关联参与人", "张三");
+    fireEvent.click(await screen.findByRole("button", { name: "保存关联参与人" }));
+    expect(await screen.findByText(/将在首次推送 Base 时一并同步/)).toBeInTheDocument();
+  });
 });

@@ -29,6 +29,10 @@ export const AuditActionSchema = z.enum([
   "requirement.restored",
   // 0038：PRD-40 平台内业务处理状态变更
   "requirement.work_status_changed",
+  // 0037 / PR-19：需求关联参与人（协作人）变更
+  "requirement.collaborators_updated",
+  // PR-16：评分规则版本回滚
+  "priority_rule.rolled_back",
 ]);
 
 // result 与 DDL CHECK (result IN ('succeeded', 'failed', 'denied')) 对齐；
@@ -152,6 +156,7 @@ const ALLOWED_DETAIL_KEYS: readonly string[] = [
   "runVersion",
   "evidenceVersion",
   "assessmentVersion",
+  "count",
 ];
 
 // 判断 safeDetails 键是否命中禁止模式。

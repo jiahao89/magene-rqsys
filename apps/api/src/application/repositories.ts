@@ -434,6 +434,7 @@ export interface PriorityRuleRepository {
   list(): Promise<PriorityRuleVersionRecord[]>;
   create(input: { rules: Record<string, unknown>; validationEvidence: unknown[]; createdBy: string; now: string; auditEvent?: AuditEventInput }): Promise<PriorityRuleVersionRecord>;
   publish(id: string, publishedAt: string, auditEvent?: AuditEventInput): Promise<PriorityRuleVersionRecord>;
+  rollback?(id: string, publishedAt: string, auditEvent?: AuditEventInput): Promise<PriorityRuleVersionRecord>;
 }
 
 // requirements 查询与状态迁移（handlers 与 worker 共用）
@@ -615,6 +616,8 @@ export interface RequirementQueryRepository {
   getPipelineCounts(pool?: SourcePool): Promise<{
     total: number;
     pullSynced: number;
+    /** 仅拉取失败（pull_state = 'failed'），与总览「同步异常」下钻口径一致。 */
+    pullFailed?: number;
     analysisAnalyzed: number;
     ownerResolved: number;
     pushPushed: number;
