@@ -1,0 +1,82 @@
+{
+  "总览": {
+    "overlap": [],
+    "clipped": [
+      {
+        "cls": "todo-hint",
+        "text": "未排除总数 349 条 · 已排除 0 ",
+        "sw": 174,
+        "cw": 71
+      },
+      {
+        "cls": "todo-hint",
+        "text": "待分析 349 · 分析中 0",
+        "sw": 119,
+        "cw": 55
+      },
+      {
+        "cls": "todo-hint",
+        "text": "分析完成 0 · 开发中 0 · 开发完",
+        "sw": 185,
+        "cw": 55
+      },
+      {
+        "cls": "todo-hint",
+        "text": "已上线 0 · 暂不处理 0",
+        "sw": 116,
+        "cw": 71
+      },
+      {
+        "cls": "monthly-chart-stage",
+        "text": "607月308月309月410月3011",
+        "sw": 724,
+        "cw": 700
+      }
+    ],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "同步记录": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "作业运维": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "数据源与计划": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "优先级规则": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "帮助与文档": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "团队管理": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "批量条": {
+    "overlap": [],
+    "clipped": [],
+    "vw": 985,
+    "pageOverflow": true
+  },
+  "批量条文本": null
+}

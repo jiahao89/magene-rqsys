@@ -78,6 +78,12 @@ svg.lucide {
   align-items: center;
   gap: 4px;
 }
+/* Arco Descriptions 使用 table-layout:auto + width:100%：遇到 TB 链接这类不可断行的长串时，
+   表格会按 min-content 撑到比容器还宽（1000 宽下 877px > 700px），右侧整列被上层 overflow 裁掉。
+   允许值在任意位置断行，表格就能收回容器宽度；「需求信息」「最近一次同步」等描述列表共用。 */
+.arco-descriptions-item-value {
+  overflow-wrap: anywhere;
+}
 
 .arco-tabs-content,
 .arco-tabs-pane,
@@ -549,7 +555,9 @@ h1, h2, h3, h4, h5, h6 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
 }
-@media (max-width: 960px) {
+/* 4 列时每张卡正文只有 ~174px，低于 ~1360 视口就会被挤到标题折行、说明截断；
+   提前切到 2 列，保证「本月新增需求」不折行、说明完整可读。 */
+@media (max-width: 1360px) {
   .workplace-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
 }
 @media (max-width: 560px) {
@@ -573,7 +581,7 @@ h1, h2, h3, h4, h5, h6 {
 .workplace-kpi-item:first-child { padding-left: 0; }
 .workplace-kpi-item:last-child { padding-right: 0; }
 .workplace-kpi-item:last-child::after { display: none; }
-@media (max-width: 960px) {
+@media (max-width: 1360px) {
   .workplace-kpi-item { padding: 4px 8px; }
   .workplace-kpi-item::after { display: none; }
 }
@@ -650,13 +658,18 @@ h1, h2, h3, h4, h5, h6 {
   font-variant-numeric: tabular-nums;
 }
 .todo-hint {
-  display: block;
+  /* 看板 KPI 的补充说明（如「分析完成 0 · 开发中 0 · 开发完成 0」）在 4 列布局下放不进一行：
+     单行省略会把数字裁掉，改成最多两行；keep-all 让断行只落在「·」两侧的空格上，
+     避免中文按字断行把「开发完成 0」拆成两截。 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   margin-top: 2px;
   font-size: 12px;
   color: var(--rq-text-muted);
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .workplace-kpi-footnote {
@@ -747,12 +760,15 @@ h1, h2, h3, h4, h5, h6 {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  /* 卡片变窄时让范围说明掉到下一行，而不是把「无评分记录」截成「无评…」。 */
+  flex-wrap: wrap;
+  row-gap: 2px;
   margin-bottom: 8px;
 }
 .priority-grade-head .rq-caption {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 .priority-grade-num .arco-statistic-value { font-size: 22px; font-variant-numeric: tabular-nums; }
 
@@ -1664,21 +1680,23 @@ h1, h2, h3, h4, h5, h6 {
 .req-detail-skeleton { display: flex; flex-direction: column; gap: 16px; }
 
 .table-scroll { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; }
-.table-scroll .arco-table-content-inner {
+/* 横向滚动条统一用 token 上色：只覆盖 .table-scroll 内的表格时，其它 Arco 表格
+   （如总览「需求流转情况」）在暗色下会露出系统白色滚动条。 */
+.arco-table-content-inner {
   scrollbar-width: thin;
   scrollbar-color: var(--color-fill-4) transparent;
 }
-.table-scroll .arco-table-content-inner::-webkit-scrollbar {
+.arco-table-content-inner::-webkit-scrollbar {
   height: 6px;
 }
-.table-scroll .arco-table-content-inner::-webkit-scrollbar-track {
+.arco-table-content-inner::-webkit-scrollbar-track {
   background: transparent;
 }
-.table-scroll .arco-table-content-inner::-webkit-scrollbar-thumb {
+.arco-table-content-inner::-webkit-scrollbar-thumb {
   background: var(--color-fill-4);
   border-radius: 3px;
 }
-.table-scroll .arco-table-content-inner::-webkit-scrollbar-thumb:hover {
+.arco-table-content-inner::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-4);
 }
 
@@ -2092,7 +2110,9 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: 6px;
 }
 .req-pipeline-collapse .arco-collapse-item-header {
-  padding: 6px 12px;
+  /* Arco 的展开箭头是绝对定位在 left:13px，头部靠 padding-left:32px 给箭头留位；
+     这里用简写 padding 会把它压回 12px，导致箭头压住第一个字。 */
+  padding: 6px 12px 6px 34px;
   font-size: 13px;
 }
 .req-work-status-cell .arco-select-view {

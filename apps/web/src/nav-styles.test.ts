@@ -97,3 +97,54 @@ describe("左侧菜单与 Arco Target B 样式", () => {
     expect(styles).toMatch(/\.table-scroll\s*\{[^}]*min-width:\s*0/);
   });
 });
+
+// 「控件压字 / 文字被裁切」回归：这些样式都在真实页面上出过问题，用静态断言锁住。
+describe("控件压字与文字裁切回归", () => {
+  function paddingLeftOf(block: string): number {
+    const shorthand = /padding:\s*([^;]+);/.exec(block);
+    expect(shorthand).not.toBeNull();
+    const parts = shorthand![1].trim().split(/\s+/).map((value) => Number.parseFloat(value));
+    // 4 值简写：上 右 下 左
+    expect(parts).toHaveLength(4);
+    return parts[3];
+  }
+
+  it("详情页折叠头给 Arco 绝对定位箭头留位（左内边距 ≥ 32px）", () => {
+    // Arco 把展开箭头绝对定位在 left:13px、宽 14px；头部若用简写 padding 把左内边距压回 12px，箭头会压住第一个字。
+    const header = ruleBlock(styles, ".req-pipeline-collapse .arco-collapse-item-header");
+    expect(paddingLeftOf(header)).toBeGreaterThanOrEqual(32);
+  });
+
+  it("看板 KPI 说明最多两行、按分隔符断行，不再单行省略裁掉数字", () => {
+    const hint = ruleBlock(styles, ".todo-hint");
+    expect(hint).toContain("-webkit-line-clamp: 2");
+    expect(hint).toContain("word-break: keep-all");
+    expect(hint).not.toContain("text-overflow: ellipsis");
+    expect(hint).not.toContain("white-space: nowrap");
+  });
+
+  it("总览 KPI 在 1360px 以下切两列（4 列时标题会折行、说明会被挤没）", () => {
+    expect(styles).toMatch(/@media \(max-width: 1360px\) \{\s*\.workplace-kpi-grid\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  });
+
+  it("优先级卡片说明允许换行，不截成「无评…」", () => {
+    const caption = ruleBlock(styles, ".priority-grade-head .rq-caption");
+    expect(caption).toContain("white-space: normal");
+    expect(caption).not.toContain("text-overflow: ellipsis");
+  });
+
+  it("描述列表里的长链接可断行（否则 3 列表格会把窄容器的整列顶出去）", () => {
+    // Arco Descriptions 是 table-layout:auto + width:100%：值里出现不可断行的长串（如 TB 链接）时，
+    // 表格按 min-content 撑到比容器宽，右侧整列被上层 overflow 裁掉。
+    expect(ruleBlock(styles, ".arco-descriptions-item-value")).toContain("overflow-wrap: anywhere");
+  });
+
+  it("表格横向滚动条对所有 Arco 表格生效（暗色下不露出系统白色滚动条）", () => {
+    // 必须是不带 .table-scroll 前缀的顶层规则：只给需求列表那种包了 .table-scroll 的表格上色时，
+    // 总览「需求流转情况」等表格会退回系统滚动条，暗色下就是一条白色横条。
+    const scroller = ruleBlock(styles, ".arco-table-content-inner");
+    expect(scroller).toContain("scrollbar-width: thin");
+    expect(scroller).toContain("scrollbar-color: var(--color-fill-4) transparent");
+    expect(ruleBlock(styles, ".arco-table-content-inner::-webkit-scrollbar-thumb")).toContain("var(--color-fill-4)");
+  });
+});

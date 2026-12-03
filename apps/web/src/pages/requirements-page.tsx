@@ -16,6 +16,11 @@ import { safeHttpUrl } from "../safe-url";
 import { AccessibleTabs, API_ERROR_TEXT, errorText, FeishuCollaboratorsPicker, FeishuUserPicker, poolChip, PRIORITY_TAG_COLORS, scrollToSection, StateBanner, timeLabel, type LoadState } from "../panel-shared";
 import { useUnsavedGuard } from "../unsaved-guard";
 
+// Arco Descriptions 的响应式 column 在未命中的断点上会回退成 3 列（内部是 column[screen] || 3），
+// 所以只写 { xs: 1, sm: 2 } 时，768px 以上实际仍渲染 3 列。详情页左栏只有 630–700px，
+// 3 列会把「TB 链接」这类不可断行的长值撑出卡片、右侧整列被裁；这里把断点写全，≥sm 恒为 2 列。
+const NARROW_DESCRIPTIONS_COLUMNS = { xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 };
+
 // ---------- 工单 17 / design.md 第 8–10 章：需求池列表 + 独立详情页 ----------
 
 const ownerStateOptions = [["", "全部负责人状态"], ["pending_mapping", "待匹配"], ["auto_mapped", "已匹配"], ["manually_mapped", "手动匹配"], ["not_required", "无需匹配"]] as const;
@@ -3583,7 +3588,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
                 {(isTbSource || facts.proposerName) ? (
                   <ArcoDescriptions
                     size="small"
-                    column={{ xs: 1, sm: 2, md: 3 }}
+                    column={NARROW_DESCRIPTIONS_COLUMNS}
                     style={{ marginTop: 12 }}
                     data={[
                       { label: <TbFieldLabel kind={sourceKind}>提出人</TbFieldLabel>, value: <SourceValue value={facts.proposerName} /> },
@@ -3600,7 +3605,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
                 {(detail.intakeModule || detail.productModel || detail.requirementType || detail.constraintNotes || detail.supplementUrl) ? (
                   <ArcoDescriptions
                     size="small"
-                    column={{ xs: 1, sm: 2 }}
+                    column={NARROW_DESCRIPTIONS_COLUMNS}
                     style={{ marginTop: 12 }}
                     title="录入上下文"
                     data={[

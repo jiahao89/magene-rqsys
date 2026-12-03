@@ -1,0 +1,90 @@
+{
+  "detail-1440": {
+    "overlap": [
+      {
+        "text": "同步与推送状态",
+        "iconCls": "arco-icon-hover arco-collapse-item-icon-hove",
+        "at": [
+          273,
+          372,
+          14,
+          14
+        ]
+      }
+    ],
+    "clipped": [],
+    "hOverflow": true,
+    "sw": 1440,
+    "cw": 1425,
+    "tableScroll": {
+      "sw": 1140,
+      "cw": 1140
+    },
+    "bodyBg": "rgb(242, 243, 245)"
+  },
+  "detail-1000": {
+    "overlap": [
+      {
+        "text": "同步与推送状态",
+        "iconCls": "arco-icon-hover arco-collapse-item-icon-hove",
+        "at": [
+          273,
+          372,
+          14,
+          14
+        ]
+      }
+    ],
+    "clipped": [
+      {
+        "cls": "arco-tabs-content-item arco-tabs-content",
+        "text": "需求信息来自 TeambitionTB标",
+        "sw": 907,
+        "cw": 740
+      }
+    ],
+    "hOverflow": true,
+    "sw": 1000,
+    "cw": 985,
+    "tableScroll": {
+      "sw": 700,
+      "cw": 700
+    },
+    "bodyBg": "rgb(242, 243, 245)"
+  },
+  "mine-1000": {
+    "overlap": [],
+    "clipped": [],
+    "hOverflow": true,
+    "sw": 1000,
+    "cw": 985,
+    "tableScroll": {
+      "sw": 1197,
+      "cw": 700
+    },
+    "bodyBg": "rgb(242, 243, 245)"
+  },
+  "detail-dark": {
+    "overlap": [
+      {
+        "text": "同步与推送状态",
+        "iconCls": "arco-icon-hover arco-collapse-item-icon-hove",
+        "at": [
+          273,
+          372,
+          14,
+          14
+        ]
+      }
+    ],
+    "clipped": [],
+    "hOverflow": true,
+    "sw": 1440,
+    "cw": 1425,
+    "tableScroll": {
+      "sw": 1140,
+      "cw": 1140
+    },
+    "bodyBg": "rgb(242, 243, 245)"
+  }
+}
