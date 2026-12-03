@@ -747,6 +747,15 @@ function App() {
                       <MyRequirementsCard onOpen={() => setPage("MyRequirements")} />
                     </div>
 
+                    <PipelineHealthCard
+                      metrics={metrics}
+                      total={total}
+                      unassignedCount={metrics?.ownerFlow ? (ownerFlow.find((row) => row.unassigned)?.total ?? 0) : Math.max(0, total - (metrics?.ownerResolved ?? 0))}
+                      loading={health === "loading"}
+                      onDrillDown={(filters) => setPage(targetPoolPage, filters)}
+                      onOpenOps={() => setPage("Ops")}
+                    />
+
                     <OwnerFlowCard
                       rows={ownerFlow}
                       total={total}
@@ -1068,6 +1077,148 @@ function MonthlyTrendCard({
             </div>
           )}
         </div>
+      </div>
+    </ArcoCard>
+  );
+}
+
+/** 总览四项流程健康度：拉取同步、AI 分析、负责人匹配与 Base 推送状态独立统计，置于趋势图下方。 */
+function PipelineHealthCard({
+  metrics,
+  total,
+  unassignedCount,
+  loading,
+  onDrillDown,
+  onOpenOps,
+}: {
+  metrics: OverviewMetrics | null;
+  total: number;
+  unassignedCount: number;
+  loading: boolean;
+  onDrillDown: (filters: Partial<RequirementListFilters>) => void;
+  onOpenOps: () => void;
+}) {
+  const pullSynced = metrics?.pullSynced ?? 0;
+  const analysisAnalyzed = metrics?.analysisAnalyzed ?? 0;
+  const ownerResolved = metrics?.ownerResolved ?? 0;
+  const pushPushed = metrics?.pushPushed ?? 0;
+  const pushFailed = metrics?.pushFailed ?? 0;
+  const pushPending = metrics?.pushPending ?? 0;
+  const calcPercent = (value: number) => (metrics && total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0);
+
+  const items: Array<{
+    key: string;
+    name: string;
+    detail: string;
+    value: number;
+    icon: typeof FolderSync;
+    progressStatus: "success" | "error" | "normal" | "warning";
+    action?: { label: string; tone?: "warn" | "danger"; filters: Partial<RequirementListFilters> } | undefined;
+    okTag?: string | undefined;
+  }> = [
+    {
+      key: "pull",
+      name: "同步健康度",
+      detail: "TB 与多来源收录",
+      value: pullSynced,
+      icon: FolderSync,
+      progressStatus: metrics && total > 0 && pullSynced >= total ? "success" : "normal",
+      action: metrics && pullSynced < total ? { label: "同步异常", tone: "warn", filters: { pull: "failed" } } : undefined,
+      okTag: metrics && total > 0 && pullSynced >= total ? "全部正常" : undefined,
+    },
+    {
+      key: "analysis",
+      name: "AI 分析健康度",
+      detail: "模块分类与评分",
+      value: analysisAnalyzed,
+      icon: Sparkles,
+      progressStatus: metrics && total > 0 && analysisAnalyzed >= total ? "success" : "normal",
+      action: metrics && analysisAnalyzed < total ? { label: "分析失败", filters: { analysis: "failed" } } : undefined,
+      okTag: metrics && total > 0 && analysisAnalyzed >= total ? "全部已分析" : undefined,
+    },
+    {
+      key: "owner",
+      name: "负责人健康度",
+      detail: "有效负责人分配",
+      value: ownerResolved,
+      icon: Users,
+      progressStatus: metrics && unassignedCount > 0 ? "warning" : metrics && total > 0 ? "success" : "normal",
+      action: metrics && unassignedCount > 0 ? { label: `待分配 ${unassignedCount}`, tone: "warn", filters: { unassigned: "true" } } : undefined,
+      okTag: metrics && unassignedCount === 0 && total > 0 ? "已全分配" : undefined,
+    },
+    {
+      key: "push",
+      name: "Base 推送健康度",
+      detail: "多维表格写入",
+      value: pushPushed,
+      icon: Check,
+      progressStatus: metrics && pushFailed > 0 ? "error" : metrics && pushPending > 0 ? "warning" : metrics && total > 0 && pushPushed >= total ? "success" : "normal",
+      action: metrics && pushFailed > 0
+        ? { label: `推送失败 ${pushFailed}`, tone: "danger", filters: { push: "failed" } }
+        : metrics && pushPending > 0
+          ? { label: `待推送 ${pushPending}`, tone: "warn", filters: { push: "pending" } }
+          : undefined,
+      okTag: metrics && pushFailed === 0 && pushPending === 0 && total > 0 ? "已全推送" : undefined,
+    },
+  ];
+
+  return (
+    <ArcoCard
+      bordered={false}
+      className="rq-card pipeline-health-panel"
+      aria-labelledby="pipeline-health-heading"
+      title={
+        <div className="rq-card-title">
+          <h2 id="pipeline-health-heading">流程健康度</h2>
+          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
+            拉取同步、AI 分析、负责人匹配与 Base 推送独立统计；AI 失败与空负责人均不阻塞推送
+          </ArcoTypography.Text>
+        </div>
+      }
+      extra={
+        <ArcoSpace size={10} align="center">
+          <ArcoTooltip content="四项阶段互不阻塞：缺负责人或 AI 分析失败仍可先推送到 Base。">
+            <span className="pipeline-help" role="img" aria-label="阶段说明"><CircleHelp size={15} /></span>
+          </ArcoTooltip>
+          <ArcoButton type="text" size="small" htmlType="button" onClick={onOpenOps}>
+            作业运维 <ArrowRight size={14} />
+          </ArcoButton>
+        </ArcoSpace>
+      }
+    >
+      <div className="pipeline-health-grid" role="group" aria-label="四项流程健康度">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const percent = calcPercent(item.value);
+          return (
+            <div className="pipeline-health-tile" key={item.key}>
+              <div className="pipeline-health-head">
+                <div className="pipeline-icon"><Icon size={16} /></div>
+                <div className="pipeline-health-title">
+                  <strong>{item.name}</strong>
+                  <ArcoTypography.Text type="secondary" className="rq-caption">{item.detail}</ArcoTypography.Text>
+                </div>
+              </div>
+              <ArcoProgress percent={percent} size="small" status={item.progressStatus} showText={false} />
+              <div className="pipeline-health-foot">
+                <ArcoTypography.Text type="secondary" className="rq-caption rq-tabular">
+                  {metrics ? `${item.value} / ${total}` : loading ? "加载中…" : "统计暂不可用"}
+                </ArcoTypography.Text>
+                {item.action ? (
+                  <button
+                    type="button"
+                    className={`pipeline-health-action${item.action.tone ? ` is-${item.action.tone}` : ""}`}
+                    onClick={() => onDrillDown(item.action!.filters)}
+                  >
+                    {item.action.label}
+                  </button>
+                ) : item.okTag ? (
+                  <ArcoTag size="small" color="green">{item.okTag}</ArcoTag>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </ArcoCard>
   );

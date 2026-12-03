@@ -3,26 +3,26 @@
 import { Alert as ArcoAlert, Card as ArcoCard, Divider as ArcoDivider, Table as ArcoTable, Tag as ArcoTag, Typography as ArcoTypography } from "@arco-design/web-react";
 
 const ROLE_ROWS = [
-  { role: "PM Leader", duties: "分诊与优先级把关、负责人分配、周度质量复盘、需求收集表运营、评估结论抽查、试点节奏", entries: "总览、需求池、需求评估、需求收集表、Base「TB需求池」、上线 Gate", outOfScope: "不代替执行 PM 做逐条 PM 确认；不手工改 TB" },
-  { role: "执行 PM", duties: "逐条确认模块/优先级、处理负责人通知、新来源需求确认、按需生成需求评估、反馈 AI 结论偏差", entries: "需求池详情、「从聊天粘贴」、来源筛选、需求评估、Base", outOfScope: "不改评分规则、不改 Base 系统字段、不重复推送" },
-  { role: "运维", duties: "同步/分析/推送健康、需求收集表同步状态、失败作业、告警、备份与发布", entries: "作业运维、运维指标（含多维表格同步）、告警群、发布记录", outOfScope: "不修改需求内容与 PM 结论" },
+  { role: "PM Leader", duties: "分诊与优先级把关、负责人分配、周度质量复盘、需求收集表运营、评估结论抽查、试点节奏", entries: "总览、需求池 / 集团需求池、需求详情（需求评估与 PRD 提示词）、多维表格收集表与 Base「TB需求池」、作业运维（上线 Gate）", outOfScope: "不代替执行 PM 做逐条 PM 确认；不手工改 TB" },
+  { role: "执行 PM", duties: "更新 7 态业务处理状态、逐条确认模块/优先级、处理负责人通知、补齐关联参与人、按需生成评估与 PRD 提示词", entries: "我的需求、需求池（新建 / 从聊天粘贴 / 快速预览 / 详情）、Base、回收站", outOfScope: "不改评分规则、不改 Base 系统字段、不重复推送" },
+  { role: "运维", duties: "同步/分析/推送健康、需求收集表同步状态、失败与卡住作业排查、AI 状态与告警、备份与发布", entries: "作业运维（运营指标、上线 Gate、AI 状态）、同步记录（批次与审计日志）、告警群", outOfScope: "不修改需求内容与 PM 结论" },
 ];
 
 const SOURCE_ROWS = [
-  { mode: "Teambition", how: "从 TB 同步", where: "默认来源，需求池不挂徽标" },
+  { mode: "Teambition", how: "从 TB 同步（产品池 / 集团池白名单）", where: "默认来源，需求池不挂徽标" },
   { mode: "Web 手工", how: "需求池「新建需求」手工填写", where: "需求池徽标「手工·渠道」+ 行首橙色条" },
   { mode: "聊天粘贴", how: "「从聊天粘贴」整理后创建", where: "需求池徽标「聊天粘贴·渠道」+ 行首紫色条" },
   { mode: "多维表格", how: "需求收集表同步创建", where: "需求池徽标「多维表格·渠道」+ 行首蓝色条" },
 ];
 
 const AGENDA_ROWS = [
-  { time: "0–5 分钟", content: "目标、角色边界、Teambition/RQ-Sys/Base 三方关系", format: "讲解" },
-  { time: "5–10 分钟", content: "总览四项健康度；需求池筛选/详情/证据", format: "演示" },
-  { time: "10–18 分钟", content: "Base 逐条 PM 确认（模块/优先级/PM 状态）；AI 建议只作输入", format: "演示 + 跟做" },
-  { time: "18–23 分钟", content: "负责人分配、通知触发规则、空负责人与待匹配处理", format: "演示 + 跟做" },
-  { time: "23–26 分钟", content: "新增来源入口：聊天粘贴、需求收集表、来源方式", format: "演示 + 跟做" },
-  { time: "26–29 分钟", content: "需求评估：按需生成、结论解读、Investigation 提示词复制", format: "演示 + 跟做" },
-  { time: "29–30 分钟", content: "失败重试、告警（含 AI 额度暂停）与答疑；反馈入口、试点周会节奏", format: "场景演练 + 讨论" },
+  { time: "0–5 分钟", content: "目标、角色边界、Teambition / RQ-Sys（产品池与集团池）/ Base 三方关系", format: "讲解" },
+  { time: "5–10 分钟", content: "总览业务 KPI、按人员/按月图与四项「流程健康度」；需求池五来源 Tab、未分配筛选、快速预览与批量操作", format: "演示" },
+  { time: "10–18 分钟", content: "平台 7 态业务处理状态推进，以及 Base 逐条 PM 确认（模块/优先级/PM 状态）；评分规则 v4 与人工覆盖", format: "演示 + 跟做" },
+  { time: "18–23 分钟", content: "列表快捷指派、团队管理负责人映射、通知触发规则与空负责人处理、我的需求与回收站还原", format: "演示 + 跟做" },
+  { time: "23–26 分钟", content: "新增来源入口：新建需求、从聊天粘贴（AI 抽取草稿）与飞书需求收集表", format: "演示 + 跟做" },
+  { time: "26–29 分钟", content: "详情页按需生成需求评估、查看历史依据，以及复制结构化 PRD 提示词 / Investigation 提示词", format: "演示 + 跟做" },
+  { time: "29–30 分钟", content: "推送失败重试、作业运维排查与 AI 配额告警；反馈入口与试点周会节奏", format: "场景演练 + 讨论" },
 ];
 
 const ESCALATION_ROWS = [
@@ -71,11 +71,11 @@ export function SopPanel() {
         bordered={false}
         className="rq-card"
         title={<h2>一、角色与边界</h2>}
-        extra={<ArcoTag color="green">试点材料 · v3.1</ArcoTag>}
+        extra={<ArcoTag color="green">试点材料 · v4.0</ArcoTag>}
       >
         <div className="guide-section">
           <ArcoTypography.Paragraph type="secondary" className="guide-lead">
-            Teambition 是需求原文唯一来源；RQ-Sys 负责同步、分析和推送；飞书 Base 是 PM 处理与 PM 终审的工作台。系统不覆盖 TB，也不把 PM 的 Base 终审写回 Web。
+            Teambition 是 TB 需求原文唯一来源；RQ-Sys 负责产品池/集团池隔离同步、7 态业务流转、AI 分析与评分、负责人匹配与推送；飞书 Base 是 PM 协作与终审工作台。系统不覆盖 TB，也不把 Base 中的 PM 终审写回 Web。
           </ArcoTypography.Paragraph>
           <ArcoTable<(typeof ROLE_ROWS)[number]>
             rowKey="role"
@@ -88,7 +88,7 @@ export function SopPanel() {
             className="rq-inline-alert"
             type="info"
             showIcon={false}
-            content="当前试点维持“登录即全权限”，角色只用于职责分工，系统不强制权限。新来源（聊天粘贴 / 需求收集表）与需求评估不改变 PM 确认、负责人与推送口径。"
+            content="当前维持「飞书登录即可使用（全员全权限）」，角色仅用于职责分工，系统不设额外权限矩阵。四种来源、7 态业务状态、需求评估与 PRD 提示词均不改变 Base 终审与通知触发口径。"
           />
         </div>
       </ArcoCard>
@@ -97,14 +97,14 @@ export function SopPanel() {
         <div className="guide-section">
           <h3 className="guide-subheading">PM Leader · 每日 / 每周 SOP</h3>
           <ul className="guide-steps">
-            <li><strong>每日 10 分钟（上午）：</strong>打开「总览」，看同步、分析、推送四项健康度；点「需求池」，先筛「待分配负责人」，再筛「推送失败」。待分配优先在详情页选负责人，系统会自动排队推送并通知新负责人。</li>
-            <li><strong>每日异常：</strong>推送失败先看详情页的最近失败原因，点「重试 Base 推送」；同一错误反复出现时，记录 RQ 编号并升级运维。同步/分析失败交给系统自动重试，不在 Web 重复触发。</li>
-            <li><strong>每周一同步后：</strong>核对本周新增需求数与 Base 行数；在 Base 中检查「PM确认模块 / PM确认优先级 / PM状态」；把仍待处理的 P0/P1 分给执行 PM。</li>
+            <li><strong>每日 10 分钟（上午）：</strong>打开「总览」，查看按人员/按月图表下方的「流程健康度」（同步、AI 分析、负责人匹配、Base 推送四项健康度）；点击「待分配」或「推送失败」下钻，或在「需求池」使用 TB 负责人「未分配负责人」与更多筛选「推送失败」。待分配支持列表快捷指派、批量指派或在详情页选负责人，系统会自动排队推送并通知新负责人。</li>
+            <li><strong>每日异常：</strong>推送失败先看详情页的最近失败原因，点「重试 Base 推送」；同一错误反复出现时，记录 RQ 编号并升级运维。同步/分析失败交给系统自动重试（最多 3 次），不在 Web 重复触发。</li>
+            <li><strong>每周一同步后：</strong>核对产品池/集团池本周新增需求数与对应 Base 行数；在 Base 中检查「PM确认模块 / PM确认优先级 / PM状态」；把仍待处理的 P0/P1 分给执行 PM。</li>
             <li><strong>每周检查需求收集表：</strong>看「同步状态=校验失败」和「系统需求 ID 为空」的行；把同步说明里的原因反馈给填表人，不要手工改系统字段。</li>
-            <li><strong>每周复盘（15 分钟）：</strong>看运营指标 7 天视图（同步/分析/推送成功率、低置信度、失败码）；抽查 5 条 AI 建议与 PM 终审差异；更新试点问题清单。</li>
+            <li><strong>每周复盘（15 分钟）：</strong>在「作业运维 → 运营指标」看 7 天视图（同步/分析/推送成功率、低置信度、失败码及收集表同步情况）；抽查 5 条 AI 建议与 PM 终审差异；更新试点问题清单。</li>
             <li><strong>月度：</strong>确认备份/恢复演练记录、告警通道可用、人员与负责人映射无离职残留；每月至少一次数据抽检（20 条 Base vs Web）。</li>
           </ul>
-          <p className="guide-note">优先级口径：v3 规则按当前池校准阈值输出 AI 建议（P0–P3）；PM 终审以 Base「PM确认优先级」为准，Web 不自动回写 Base。当前明确不改优先级分数阈值。</p>
+          <p className="guide-note">优先级口径：当前默认采用务实初筛评分规则 v4（0–100 制，默认 P0 ≥ 80 / P1 ≥ 60 / P2 ≥ 40 / P3 &lt; 40，支持配置季度重点方向，同时兼容历史 v1–v3 规则）。可在详情页采纳 AI 建议或做 PM 一键定级覆盖；Base 端终审以「PM确认优先级」为准。</p>
         </div>
 
         <ArcoDivider className="rq-compact-divider" />
@@ -112,21 +112,21 @@ export function SopPanel() {
         <div className="guide-section">
           <h3 className="guide-subheading">三、执行 PM · 每日 SOP</h3>
           <ul className="guide-steps">
-            <li><strong>打开 Base「TB需求池」：</strong>按「PM状态=待处理」筛选自己负责的行；先看 AI模块建议/AI优先级建议，再确定「PM确认模块」与「PM确认优先级」。</li>
-            <li><strong>处理负责人通知：</strong>收到「需求通知」卡片后，进入对应需求；确认需求描述与证据，在 Base 完成字段确认并更新 PM 状态。</li>
-            <li><strong>在 Web 查看依据：</strong>需求池详情可看原文、AI 证据与历史版本；发现 AI 结论与原文不符时，记录 RQ 编号并反馈 PM Leader，不要直接改系统评分。</li>
-            <li><strong>新来源需求：</strong>聊天粘贴/需求收集表进入的需求，来源徽标为「聊天粘贴」/「多维表格」；按同一流程核对字段与原文，来源方式由系统写入，不手工改。</li>
-            <li><strong>人工指派：</strong>详情页「分配负责人」只影响当前这条需求并触发一次通知；改派前确认新负责人已知情。TB 无执行人的需求会以空负责人推送到 Base，不阻塞处理。</li>
-            <li><strong>不要做：</strong>不手工改系统通知字段；不删除 Base 行；不同一条需求重复点推送（推送是幂等的，但会排一次队）。</li>
+            <li><strong>优先处理「我的需求」与 Base「TB需求池」：</strong>在平台「我的需求」集中查看分配到自己名下的产品池/集团池需求；在 Base 按「PM状态=待处理」筛选自己负责的行，先看 AI模块建议/AI优先级建议，再确定「PM确认模块」与「PM确认优先级」。</li>
+            <li><strong>推进 7 态流转与批量处理：</strong>在需求池列表或详情页随时更新「待分析 → 分析中 → 分析完成 → 开发中 → 开发完成 → 已上线 / 暂不处理」，可打开「快速预览」抽屉核对要点或批量修改状态/指派（单批最多 50 条）。</li>
+            <li><strong>处理负责人通知与关联参与人：</strong>收到「需求通知」卡片后进入对应需求确认描述与证据；需要多人协同时可在详情页维护「关联参与人」（仅主责人变化或实质变更触发消息）。</li>
+            <li><strong>在 Web 查看依据与新来源：</strong>详情页「查看依据与历史」可核对原文证据、评分依据与历史版本；聊天粘贴/收集表需求按来源徽标识别并按同一流程处理，不手工改来源方式。发现 AI 结论与原文不符时记录 RQ 编号并反馈 PM Leader。</li>
+            <li><strong>人工指派与误删恢复：</strong>在列表操作或详情页指定负责人仅影响当前需求并排队推送通知；TB 无执行人或未分配的手工需求均会保留并可推送（Base 负责人留空）。误删或废弃需求可移入「回收站」，本人可随时一键还原。</li>
+            <li><strong>不要做：</strong>不手工改系统通知字段；不在收集表直接改已收录行或删除 Base 历史行；不对同一需求连续点击多次推送（推送幂等但会重复排队）。</li>
           </ul>
-          <p className="guide-note">通知只在这些事件发送：分配/变更负责人、需求内容实质变更、AI 失败后重试成功；首次推送和错别字/元数据变化不发。未收到通知先确认 Base「系统通知收件人」是否有值。</p>
+          <p className="guide-note">通知只在这些事件发送：分配/变更负责人、需求内容实质变更、AI 失败后重试成功；首次推送、错别字/元数据调整与平台 7 态切换不发。未收到通知先确认 Base「系统通知收件人」是否有值。</p>
         </div>
       </ArcoCard>
 
       <ArcoCard bordered={false} className="rq-card" title={<h2>四、来源入口与需求评估</h2>}>
         <div className="guide-section">
           <ArcoTypography.Paragraph type="secondary" className="guide-lead">
-            除 Teambition 同步外，系统支持两种新来源：Web「从聊天粘贴」和飞书 Base「需求收集表」；加上手工录入，共四种来源。四种来源进入后走同一条 分析 → 负责人 → 推送 链路；来源只影响入口和来源标识，不改变 PM 确认口径。
+            除 Teambition 同步（产品池 / 集团池）外，系统支持 Web「新建需求」、「从聊天粘贴」和飞书 Base「需求收集表」，共四种来源，并在需求池提供五来源 Tab（含全部来源）联动计数。所有来源进入后走同一条 分析 → 负责人 → 推送 链路；来源只影响入口和来源标识，不改变 PM 确认口径。
           </ArcoTypography.Paragraph>
 
           <h3 className="guide-subheading">4.1 聊天粘贴（Web 需求池）</h3>
@@ -147,9 +147,9 @@ export function SopPanel() {
             <li><strong>入口：</strong>飞书 Base 里的「需求收集表」，与「TB需求池」是两张表；把表单/表格入口发给需求提出人（销售、售后、电商、运营等）。</li>
             <li><strong>填写：</strong>标题、描述、来源渠道必填；需求类型、产品型号、约束说明、补充链接、功能模块、提出人按需填写。链接必须是 http(s)，不要带账号密码。</li>
             <li><strong>功能模块：</strong>自由文本，系统按已发布词典识别；识别不了不会拒绝整行，但需求模块会留空，同步说明会写「模块未识别：原文」。</li>
-            <li><strong>等待同步：</strong>平台自动化每 30 分钟读取一次（实际可能因抖动略晚）；成功后「同步状态=已收录」、「系统需求 ID」有值；失败则「同步状态=校验失败」，按「同步说明」修正后等下一轮，<strong>不要新建重复行</strong>。</li>
+            <li><strong>等待同步：</strong>平台自动化周期读取（实际可能因调度略有延迟）；成功后「同步状态=已收录」、「系统需求 ID」有值；失败则「同步状态=校验失败」，按「同步说明」修正后等下一轮，<strong>不要新建重复行</strong>。</li>
             <li><strong>只收录一次：</strong>已收录的行后续修改不同步；需求内容要改，在 Web 详情或 Base 处理，不要改收集表行；删行不会删已创建的需求。</li>
-            <li><strong>日常维护：</strong>收集表本身不设删除同步；如需暂停收录，在「数据源与计划 → 多维表格需求收集表」核对同步状态。</li>
+            <li><strong>日常维护：</strong>收集表本身不设删除同步；如需核对收集表地址与同步状态，在「数据源与计划」与「作业运维」查看。</li>
           </ol>
 
           <h3 className="guide-subheading">4.3 四种来源对照</h3>
@@ -161,12 +161,11 @@ export function SopPanel() {
             columns={SOURCE_COLUMNS}
           />
 
-          <h3 className="guide-subheading">4.4 需求评估（详情页按需辅助）</h3>
+          <h3 className="guide-subheading">4.4 需求评估与 PRD 提示词（详情页按需辅助）</h3>
           <ol className="guide-steps">
-            <li><strong>触发：</strong>需求详情页「需求评估」区块，点「生成评估」手动触发；不会在同步/分析时自动调用模型。</li>
-            <li><strong>补充输入：</strong>背景（≤2000 字）、目标（≤1000 字）、使用场景（≤2000 字）都可留空；补充内容只保存在评估版本里，不改需求原文、不写 Base。</li>
-            <li><strong>结论解读：</strong>输出「建议推进 / 建议暂缓 / 待调查」与可行性、风险、反方观点及下一步建议；AI 建议非结论，不自动改写优先级或 PM 结论。</li>
-            <li><strong>失败与单飞：</strong>同一需求正在生成时拒绝并发（409）；客户端等待最长 125 秒，超时后会继续核对落库结果，不重复提交。</li>
+            <li><strong>按需生成评估：</strong>在需求详情页「需求评估与 PRD」区块点击「生成评估」手动触发（不会自动调用模型）；背景（≤2000 字）、目标（≤1000 字）、使用场景（≤2000 字）可按需补充，只保存于评估版本，不覆盖原文或写入 Base。</li>
+            <li><strong>解读与单飞控制：</strong>输出「建议推进 / 建议暂缓 / 待调查」、可行性、风险、反方观点及 Investigation 提示词；同一需求生成中会返回 409 单飞提示，前端等待最长 125 秒并在超时后继续核对落库结果。</li>
+            <li><strong>生成 PRD 提示词：</strong>存在成功的需求评估后，可在「PRD 提示词」区块按需填写 0–8,000 字调研结论（发送模型前会自动掩码 PII），一键生成含背景/目标/范围/功能/边界与验收章节的结构化提示词，支持版本切换与一键复制。</li>
           </ol>
         </div>
       </ArcoCard>

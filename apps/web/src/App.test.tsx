@@ -66,15 +66,28 @@ describe("RQ-Sys local workbench", () => {
     expect(screen.getByText("已实现需求")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "人员需求分布" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "按人员需求数量柱状图" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "流程健康度" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "四项流程健康度" })).toBeInTheDocument();
+    expect(screen.getByText("20 / 20")).toBeInTheDocument();
+    expect(screen.getByText("18 / 20")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "待分配 8" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "待推送 5" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "需求流转情况" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "张三" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "未分配负责人" })).toBeInTheDocument();
-    // PRD-40：首页已移除「处理阶段」「最近处理的需求」「AI 状态」「当前同步来源」「最近同步」
+    // PRD-40：首页仍不展示旧版「处理阶段」「最近处理的需求」「AI 状态」「当前同步来源」「最近同步」
     expect(screen.queryByRole("heading", { name: "处理阶段" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "最近处理的需求" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "AI 状态" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "当前同步来源" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "最近同步" })).not.toBeInTheDocument();
+
+    // 在流程健康度中点击「待分配 8」应直接下钻 unassigned=true
+    fireEvent.click(screen.getByRole("button", { name: "待分配 8" }));
+    await waitFor(() => expect(window.location.hash).toBe("#requirements"));
+    expect(new URLSearchParams(window.location.search).get("unassigned")).toBe("true");
+    fireEvent.click(screen.getByRole("link", { name: "总览" }));
+    expect(await screen.findByRole("heading", { name: "需求看板" })).toBeInTheDocument();
 
     // 切换集团需求池与按月趋势（近 12 月窗口），再切回「按人员」分布
     fireEvent.click(screen.getByText("集团需求池", { selector: ".arco-radio-button-inner" }));
@@ -204,6 +217,24 @@ describe("RQ-Sys local workbench", () => {
     expect(await screen.findByRole("heading", { level: 3, name: /30 分钟培训议程/ })).toBeInTheDocument();
     expect(screen.getByText(/PM Leader · 每日 \/ 每周 SOP/)).toBeInTheDocument();
     expect(window.location.hash).toBe("#sop");
+  });
+
+  it("opens HelpCenter ProductIntro tab via #product-intro while preserving HelpCenter tab layout", async () => {
+    window.history.replaceState(null, "", "/#product-intro");
+    fetchMock.mockImplementation(async (input: Parameters<typeof fetch>[0]) => {
+      const path = typeof input === "string" ? input : new Request(input).url;
+      if (path === "/api/health/ready") return Response.json({ status: "ok", service: "rq-sys-api" });
+      return Response.json({ items: [] });
+    });
+
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "帮助与文档" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "使用指南" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "SOP 与培训" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "产品介绍" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("img", { name: "RQ-Sys 三层解耦架构动效图" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "四大需求来源，统一编号入池" })).toBeInTheDocument();
+    expect(screen.getByText("批量改态/指派/删除")).toBeInTheDocument();
   });
 
   it("loads source configuration and can request a manual sync from SyncRecords", async () => {
@@ -659,7 +690,8 @@ describe("RQ-Sys local workbench", () => {
     expect(window.location.hash).toBe("#help");
     expect(await screen.findByRole("heading", { level: 1, name: "帮助与文档" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("tab", { name: "产品介绍" }));
-    expect(await screen.findByRole("heading", { name: "一、项目概况与工程规模" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "RQ-Sys 系统架构图" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "把散落的需求收进来，让每条都有人跟、有依据、可追踪" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "RQ-Sys 三层解耦架构动效图" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "版本演进路径与能力边界" })).toBeInTheDocument();
   });
 });
