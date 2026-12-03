@@ -1,0 +1,92 @@
+{
+  "1000": {
+    "overlapCount": 0,
+    "overlap": [],
+    "tb": {
+      "found": true,
+      "cardRight": 980,
+      "bodyRight": 980,
+      "bodyW": 740,
+      "tableW": 700,
+      "wrapSw": 700,
+      "wrapCw": 700,
+      "tableSw": 700,
+      "tableCw": 700,
+      "fieldsPresent": [
+        "TB 提出人",
+        "TB 执行人",
+        "TB 状态",
+        "TB 链接",
+        "TB 创建时间",
+        "TB 更新时间"
+      ],
+      "fieldsMissing": [],
+      "cellsBeyondBody": 0,
+      "sampleBeyond": []
+    },
+    "vw": 985,
+    "bodyBg": "rgb(23, 23, 26)",
+    "collapsePad": "34px",
+    "pageOverflow": 15
+  },
+  "1440": {
+    "overlapCount": 0,
+    "overlap": [],
+    "tb": {
+      "found": true,
+      "cardRight": 909,
+      "bodyRight": 909,
+      "bodyW": 669,
+      "tableW": 629,
+      "wrapSw": 629,
+      "wrapCw": 629,
+      "tableSw": 629,
+      "tableCw": 629,
+      "fieldsPresent": [
+        "TB 提出人",
+        "TB 执行人",
+        "TB 状态",
+        "TB 链接",
+        "TB 创建时间",
+        "TB 更新时间"
+      ],
+      "fieldsMissing": [],
+      "cellsBeyondBody": 0,
+      "sampleBeyond": []
+    },
+    "vw": 1425,
+    "bodyBg": "rgb(23, 23, 26)",
+    "collapsePad": "34px",
+    "pageOverflow": 15
+  },
+  "dark-1440": {
+    "overlapCount": 0,
+    "overlap": [],
+    "tb": {
+      "found": true,
+      "cardRight": 909,
+      "bodyRight": 909,
+      "bodyW": 669,
+      "tableW": 629,
+      "wrapSw": 629,
+      "wrapCw": 629,
+      "tableSw": 629,
+      "tableCw": 629,
+      "fieldsPresent": [
+        "TB 提出人",
+        "TB 执行人",
+        "TB 状态",
+        "TB 链接",
+        "TB 创建时间",
+        "TB 更新时间"
+      ],
+      "fieldsMissing": [],
+      "cellsBeyondBody": 0,
+      "sampleBeyond": []
+    },
+    "vw": 1425,
+    "bodyBg": "rgb(23, 23, 26)",
+    "collapsePad": "34px",
+    "pageOverflow": 15
+  }
+}

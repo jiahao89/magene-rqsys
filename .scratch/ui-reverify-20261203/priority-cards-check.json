@@ -1,0 +1,251 @@
+{
+  "900": {
+    "vw": 885,
+    "count": 5,
+    "info": [
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p0",
+        "cardW": 294,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "≥ 80",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p1",
+        "cardW": 294,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "60–79.99",
+            "w": 53,
+            "h": 19,
+            "sw": 53,
+            "cw": 53,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p2",
+        "cardW": 294,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "40–59.99",
+            "w": 54,
+            "h": 19,
+            "sw": 54,
+            "cw": 54,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p3",
+        "cardW": 294,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "< 40",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered  is-unscored",
+        "cardW": 294,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "无评分记录",
+            "w": 60,
+            "h": 19,
+            "sw": 60,
+            "cw": 60,
+            "trunc": false
+          }
+        ]
+      }
+    ],
+    "unscoredNum": "0条需求",
+    "unscoredText": "待评分 无评分记录 0条需求"
+  },
+  "1000": {
+    "vw": 985,
+    "count": 5,
+    "info": [
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p0",
+        "cardW": 130,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "≥ 80",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p1",
+        "cardW": 130,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "60–79.99",
+            "w": 53,
+            "h": 19,
+            "sw": 53,
+            "cw": 53,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p2",
+        "cardW": 130,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "40–59.99",
+            "w": 54,
+            "h": 19,
+            "sw": 54,
+            "cw": 54,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p3",
+        "cardW": 130,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "< 40",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered  is-unscored",
+        "cardW": 130,
+        "headH": 41,
+        "caps": [
+          {
+            "text": "无评分记录",
+            "w": 60,
+            "h": 19,
+            "sw": 60,
+            "cw": 60,
+            "trunc": false
+          }
+        ]
+      }
+    ],
+    "unscoredNum": "0条需求",
+    "unscoredText": "待评分 无评分记录 0条需求"
+  },
+  "1440": {
+    "vw": 1425,
+    "count": 5,
+    "info": [
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p0",
+        "cardW": 218,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "≥ 80",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p1",
+        "cardW": 218,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "60–79.99",
+            "w": 53,
+            "h": 19,
+            "sw": 53,
+            "cw": 53,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p2",
+        "cardW": 218,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "40–59.99",
+            "w": 54,
+            "h": 19,
+            "sw": 54,
+            "cw": 54,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered arco-card-hoverable  is-p3",
+        "cardW": 218,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "< 40",
+            "w": 26,
+            "h": 19,
+            "sw": 26,
+            "cw": 26,
+            "trunc": false
+          }
+        ]
+      },
+      {
+        "cls": "arco-card arco-card-size-small arco-card-bordered  is-unscored",
+        "cardW": 218,
+        "headH": 20,
+        "caps": [
+          {
+            "text": "无评分记录",
+            "w": 60,
+            "h": 19,
+            "sw": 60,
+            "cw": 60,
+            "trunc": false
+          }
+        ]
+      }
+    ],
+    "unscoredNum": "0条需求",
+    "unscoredText": "待评分 无评分记录 0条需求"
+  }
+}

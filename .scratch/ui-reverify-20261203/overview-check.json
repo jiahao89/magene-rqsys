@@ -1,0 +1,124 @@
+{
+  "1000": {
+    "vw": 985,
+    "hints": [
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 740,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "未排除总数 349 条 · 已排除 0 条",
+        "hintSw": 174,
+        "hintCw": 174,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 740,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "待分析 348 · 分析中 1",
+        "hintSw": 117,
+        "hintCw": 117,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 740,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "分析完成 0 · 开发中 0 · 开发完成 0",
+        "hintSw": 185,
+        "hintCw": 185,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 740,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "已上线 0 · 暂不处理 0",
+        "hintSw": 116,
+        "hintCw": 116,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      }
+    ]
+  },
+  "1440": {
+    "vw": 1425,
+    "hints": [
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 1180,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "未排除总数 349 条 · 已排除 0 条",
+        "hintSw": 174,
+        "hintCw": 174,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 1180,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "待分析 348 · 分析中 1",
+        "hintSw": 117,
+        "hintCw": 117,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 1180,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "分析完成 0 · 开发中 0 · 开发完成 0",
+        "hintSw": 165,
+        "hintCw": 165,
+        "hintH": 38,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 2
+      },
+      {
+        "cardCls": "arco-card arco-card-size-default rq-",
+        "cardW": 1180,
+        "title": "追踪各月新增需求、需求分析与执行",
+        "titleH": 20,
+        "titleLines": 1,
+        "hintText": "已上线 0 · 暂不处理 0",
+        "hintSw": 116,
+        "hintCw": 116,
+        "hintH": 19,
+        "hTrunc": false,
+        "vTrunc": false,
+        "hintLines": 1
+      }
+    ]
+  }
+}
