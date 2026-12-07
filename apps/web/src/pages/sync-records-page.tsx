@@ -121,12 +121,7 @@ export function BatchesPanel({ onRefresh, pool = "product" }: { onRefresh: () =>
     <ArcoCard
       bordered={false}
       className="rq-card requirements-panel"
-      title={
-        <div className="rq-card-title">
-          <h2>同步批次历史</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">触发者、批次时间与逐条结果由 API 提供；点击批次查看明细。</ArcoTypography.Text>
-        </div>
-      }
+      title={<h2>同步批次历史</h2>}
     >
       <ArcoForm layout="inline" className="rq-compact-form">
         <ArcoForm.Item>
@@ -246,12 +241,7 @@ export function AuditPanel() {
   return <ArcoCard
     bordered={false}
     className="rq-card requirements-panel"
-    title={
-      <div className="rq-card-title">
-        <h2>审计日志</h2>
-        <ArcoTypography.Text type="secondary" className="rq-card-subtitle">同步、分析、映射、推送与配置操作的留痕；对象、事件类型与时间筛选由服务端执行。审计日志暂不支持按池筛选。</ArcoTypography.Text>
-      </div>
-    }
+    title={<h2>审计日志</h2>}
   >
     <div className="audit-filter-bar">
       <div className="audit-filter-field">

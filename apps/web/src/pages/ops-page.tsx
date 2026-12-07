@@ -225,12 +225,7 @@ export function OpsPanel() {
     <ArcoCard
       bordered={false}
       className="rq-card"
-      title={
-        <div className="rq-card-title">
-          <h2>失败作业</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">恢复由各自的重试入口或恢复器完成；本页不提供写入操作。</ArcoTypography.Text>
-        </div>
-      }
+      title={<h2>失败作业</h2>}
     >
       <OpsJobTable jobs={items?.failed ?? []} loading={loadState === "loading"} error={loadError} emptyTitle="没有失败作业" emptyHint="最近没有处于 failed 状态的作业。" />
     </ArcoCard>
@@ -238,12 +233,7 @@ export function OpsPanel() {
     <ArcoCard
       bordered={false}
       className="rq-card"
-      title={
-        <div className="rq-card-title">
-          <h2>卡住的运行中作业</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">尝试次数已用尽且租约过期，等待回收器或人工处理；仅含 base_push / kano_run。</ArcoTypography.Text>
-        </div>
-      }
+      title={<h2>卡住的运行中作业</h2>}
     >
       <OpsJobTable jobs={items?.stuck ?? []} loading={loadState === "loading"} error={loadError} emptyTitle="没有卡住的作业" emptyHint="运行中的作业都有有效租约或仍有重试机会。" />
     </ArcoCard>

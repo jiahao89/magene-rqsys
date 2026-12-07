@@ -269,7 +269,6 @@ describe("SourcesPanel (ticket 16)", () => {
     expect(within(selfCheck).getByText("Teambition 项目名称")).toBeInTheDocument();
     expect(within(selfCheck).getByText("周计划配置")).toBeInTheDocument();
     expect(within(selfCheck).getByText("同步开关")).toBeInTheDocument();
-    expect(within(selfCheck).getAllByText(/服务端凭据/).length).toBeGreaterThan(0);
     // 凭据只存在于服务端：此处不得出现「有效」结论。
     expect(within(selfCheck).queryByText(/凭据有效/)).not.toBeInTheDocument();
   });

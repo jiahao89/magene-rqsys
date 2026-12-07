@@ -115,14 +115,12 @@ export function SchedulerHealthPanel({ schedule, now: externalNow, loadState, on
           </ArcoSpace>
         )}
         {loadState !== "loading" && health.active && (
-          <>
-            <div className="scheduler-next">
-              <ArcoTypography.Text type="secondary" className="rq-caption">下次计划同步</ArcoTypography.Text>
-              <strong className="rq-tabular">{next ? formatInZone(next, schedule!.timezone!) : "无法计算"}</strong>
-              {next && <ArcoTag color="arcoblue" size="small"><Clock3 size={12} /> {describeCountdown(next, now)}</ArcoTag>}
-            </div>
-            <ArcoTypography.Paragraph type="secondary" className="detail-note">计划由来源配置与服务端调度共同决定；本卡片只反映已保存的配置，执行结果以同步批次记录为准。</ArcoTypography.Paragraph>
-          </>
+          <div className="scheduler-next">
+            {/* 计划由来源配置与服务端调度共同决定；执行结果以同步批次记录为准。 */}
+            <ArcoTypography.Text type="secondary" className="rq-caption">下次计划同步</ArcoTypography.Text>
+            <strong className="rq-tabular">{next ? formatInZone(next, schedule!.timezone!) : "无法计算"}</strong>
+            {next && <ArcoTag color="arcoblue" size="small"><Clock3 size={12} /> {describeCountdown(next, now)}</ArcoTag>}
+          </div>
         )}
       </div>
     </ArcoCard>
@@ -682,12 +680,12 @@ function App() {
 
                 {page === "Overview" && (
                   <div className="overview-stack">
-                    <ArcoCard bordered={false} className="rq-card workplace-banner">
-                      <div className="workplace-banner-head">
-                        <div className="page-heading-copy">
-                          <h1>需求看板</h1>
-                          <ArcoTypography.Text type="secondary" className="page-heading-subtitle">追踪各月新增需求、需求分析与执行进展，以及每位负责人的处理情况。</ArcoTypography.Text>
-                        </div>
+                    {/* 需求看板：追踪各月新增需求、需求分析与执行进展，以及每位负责人的处理情况。 */}
+                    <ArcoCard
+                      bordered={false}
+                      className="rq-card workplace-banner"
+                      title={<ArcoTypography.Title heading={1} className="rq-page-title" style={{ margin: 0 }}>需求看板</ArcoTypography.Title>}
+                      extra={
                         <ArcoSpace size={10} wrap align="center" className="heading-actions">
                           <ArcoRadio.Group
                             type="button"
@@ -704,36 +702,48 @@ function App() {
                             <RefreshCw size={14} className={health === "loading" ? "spin" : ""} />刷新
                           </ArcoButton>
                         </ArcoSpace>
-                      </div>
-                      <ArcoDivider className="rq-compact-divider" />
-                      <div className="workplace-kpi-grid">
+                      }
+                    >
+                      <ArcoGrid.Row gutter={[12, 12]} className="workplace-kpi-grid">
                         {kpiItems.map((item) => {
                           const Icon = item.icon;
                           const disabled = item.value === null;
+                          const activate = () => { if (!disabled) setPage(targetPoolPage, item.filters); };
                           return (
-                            <div className="workplace-kpi-item" key={item.key}>
-                              <button
-                                type="button"
-                                className={`workplace-kpi-btn is-${item.tone}`}
-                                disabled={disabled}
-                                onClick={() => { if (!disabled) setPage(targetPoolPage, item.filters); }}
+                            <ArcoGrid.Col key={item.key} xs={24} sm={12} xl={6}>
+                              <ArcoCard
+                                size="small"
+                                hoverable={!disabled}
+                                className={`workplace-kpi-card is-${item.tone}${disabled ? " is-disabled" : ""}`}
+                                role="button"
+                                tabIndex={disabled ? -1 : 0}
+                                aria-disabled={disabled || undefined}
+                                onClick={activate}
+                                onKeyDown={(event: React.KeyboardEvent) => {
+                                  if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                                    event.preventDefault();
+                                    activate();
+                                  }
+                                }}
                               >
-                                <span className="workplace-kpi-icon"><Icon size={22} /></span>
-                                <span className="workplace-kpi-body">
-                                  <span className="todo-value">
-                                    {item.value === null ? (
-                                      health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic title={item.label} value="—" />
-                                    ) : (
-                                      <ArcoStatistic title={item.label} value={item.value} />
-                                    )}
+                                <div className="workplace-kpi-btn">
+                                  <span className="workplace-kpi-icon"><Icon size={20} /></span>
+                                  <span className="workplace-kpi-body">
+                                    <span className="todo-value">
+                                      {item.value === null ? (
+                                        health === "loading" ? <SkeletonBlock className="skeleton-num" /> : <ArcoStatistic title={item.label} value="—" />
+                                      ) : (
+                                        <ArcoStatistic title={item.label} value={item.value} />
+                                      )}
+                                    </span>
+                                    <ArcoTypography.Text type="secondary" className="todo-hint">{item.hint}</ArcoTypography.Text>
                                   </span>
-                                  <span className="todo-hint">{item.hint}</span>
-                                </span>
-                              </button>
-                            </div>
+                                </div>
+                              </ArcoCard>
+                            </ArcoGrid.Col>
                           );
                         })}
-                      </div>
+                      </ArcoGrid.Row>
                     </ArcoCard>
 
                     <div className="dashboard-mid-grid">
@@ -768,12 +778,7 @@ function App() {
                       bordered={false}
                       className="rq-card priority-grade-panel"
                       aria-labelledby="priority-grade-heading"
-                      title={
-                        <div className="rq-card-title">
-                          <h2 id="priority-grade-heading">优先级分级与评分规则</h2>
-                          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">按当前综合评分统计需求数量；点击下钻对应分诊视图</ArcoTypography.Text>
-                        </div>
-                      }
+                      title={<ArcoTypography.Title heading={5} id="priority-grade-heading" style={{ margin: 0 }}>优先级分级与评分规则</ArcoTypography.Title>}
                       extra={<ArcoTypography.Text type="secondary">{priority ? `${priorityGraded} / ${total} 已分级` : "统计暂不可用"}</ArcoTypography.Text>}
                     >
                       <div className="priority-grade-grid" role="group" aria-label="优先级分级统计">
@@ -829,8 +834,7 @@ function App() {
                     </ArcoCard>
 
                     <footer className="page-footer">
-                      <span>RQ-Sys 需求平台</span>
-                      <ArcoSpace size={6} align="center"><ShieldCheck size={14} /><span>数据由 API 返回；业务处理状态独立于飞书 Base 维护</span></ArcoSpace>
+                      <span>RQ-Sys</span>
                     </footer>
                   </div>
                 )}
@@ -840,10 +844,9 @@ function App() {
                     <div className="page-heading">
                       <div className="page-heading-copy">
                         <ArcoSpace size={8} align="center">
-                          <h1>{pageTitles[page]}</h1>
+                          <ArcoTypography.Title heading={1} className="rq-page-title" style={{ margin: 0 }}>{pageTitles[page]}</ArcoTypography.Title>
                           {page === "GroupRequirements" && groupRequirementCount !== null ? <ArcoTag color="arcoblue">共 {groupRequirementCount} 条</ArcoTag> : null}
                         </ArcoSpace>
-                        <ArcoTypography.Text type="secondary" className="page-heading-subtitle">{pageDescription(page)}</ArcoTypography.Text>
                       </div>
                       {page === "MyRequirements" && (
                         <div className="heading-actions">
@@ -904,7 +907,7 @@ function MyRequirementsCard({ onOpen }: { onOpen: () => void }) {
     <ArcoCard
       bordered={false}
       className="rq-card my-requirements-card"
-      title={<h2>我的需求</h2>}
+      title={<ArcoTypography.Title heading={5} style={{ margin: 0 }}>我的需求</ArcoTypography.Title>}
       extra={<ArcoButton type="text" size="small" onClick={onOpen} htmlType="button">查看全部 <ArrowRight size={14} /></ArcoButton>}
     >
       <a
@@ -916,16 +919,14 @@ function MyRequirementsCard({ onOpen }: { onOpen: () => void }) {
           onOpen();
         }}
       >
-        <span className="my-requirements-card-left">
+        <ArcoSpace size={12} align="center" className="my-requirements-card-left">
           <span className="my-requirements-card-icon"><UserRoundCheck size={20} /></span>
-          <span className="my-requirements-card-copy">
-            <strong className="my-requirements-card-title">{detail}</strong>
-            <ArcoTypography.Text type="secondary" className="rq-caption">分配给你的需求；不含已删除</ArcoTypography.Text>
-          </span>
-        </span>
-        <span className="my-requirements-card-count">
-          <strong className="rq-tabular">{loadState === "loading" ? <SkeletonBlock className="skeleton-num" /> : total}</strong>
-        </span>
+          <ArcoStatistic
+            title={detail}
+            value={loadState === "loading" ? "—" : total ?? 0}
+            className="my-requirements-stat"
+          />
+        </ArcoSpace>
       </a>
     </ArcoCard>
   );
@@ -959,11 +960,11 @@ function MonthlyTrendCard({
       className="rq-card monthly-trend-panel"
       title={
         <div className="rq-card-title monthly-trend-title" key={chartMode}>
-          <h2>{chartMode === "monthly" ? "月度新增需求" : "人员需求分布"}</h2>
+          <ArcoTypography.Title heading={5} style={{ margin: 0 }}>{chartMode === "monthly" ? "月度新增需求" : "人员需求分布"}</ArcoTypography.Title>
           <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
             {chartMode === "monthly"
-              ? `近 ${months} 个月累计新增 ${totalInRange} 条未排除需求（Asia/Shanghai）`
-              : `共 ${ownerRows.length} 位负责人/分组 · 合计 ${totalOwnerCount} 条未排除需求；点击柱条下钻`}
+              ? `近 ${months} 个月累计 ${totalInRange} 条`
+              : `共 ${ownerRows.length} 位 · 合计 ${totalOwnerCount} 条`}
           </ArcoTypography.Text>
         </div>
       }
@@ -1174,14 +1175,7 @@ function PipelineHealthCard({
       bordered={false}
       className="rq-card pipeline-health-panel"
       aria-labelledby="pipeline-health-heading"
-      title={
-        <div className="rq-card-title">
-          <h2 id="pipeline-health-heading">流程健康度</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
-            拉取同步、AI 分析、负责人匹配与 Base 推送独立统计；AI 失败与空负责人均不阻塞推送
-          </ArcoTypography.Text>
-        </div>
-      }
+      title={<ArcoTypography.Title heading={5} id="pipeline-health-heading" style={{ margin: 0 }}>流程健康度</ArcoTypography.Title>}
       extra={
         <ArcoSpace size={10} align="center">
           <ArcoTooltip content="四项阶段互不阻塞：缺负责人或 AI 分析失败仍可先推送到 Base。">
@@ -1193,40 +1187,45 @@ function PipelineHealthCard({
         </ArcoSpace>
       }
     >
-      <div className="pipeline-health-grid" role="group" aria-label="四项流程健康度">
+      <ArcoGrid.Row gutter={[12, 12]} className="pipeline-health-grid" role="group" aria-label="四项流程健康度">
         {items.map((item) => {
           const Icon = item.icon;
           const percent = calcPercent(item.value);
           return (
-            <div className="pipeline-health-tile" key={item.key}>
-              <div className="pipeline-health-head">
-                <div className="pipeline-icon"><Icon size={16} /></div>
-                <div className="pipeline-health-title">
-                  <strong>{item.name}</strong>
-                  <ArcoTypography.Text type="secondary" className="rq-caption">{item.detail}</ArcoTypography.Text>
+            <ArcoGrid.Col key={item.key} xs={24} sm={12} xl={6}>
+              <div className="pipeline-health-tile">
+                <div className="pipeline-health-head">
+                  <div className="pipeline-icon"><Icon size={16} /></div>
+                  <div className="pipeline-health-title">
+                    <strong>{item.name}</strong>
+                    <ArcoTypography.Text type="secondary" className="rq-caption">{item.detail}</ArcoTypography.Text>
+                  </div>
+                </div>
+                <ArcoProgress percent={percent} size="small" status={item.progressStatus} showText={false} />
+                <div className="pipeline-health-foot">
+                  <ArcoTypography.Text type="secondary" className="rq-caption rq-tabular">
+                    {metrics ? `${item.value} / ${total}` : loading ? "加载中…" : "统计暂不可用"}
+                  </ArcoTypography.Text>
+                  {item.action ? (
+                    <ArcoButton
+                      type="text"
+                      size="mini"
+                      htmlType="button"
+                      status={item.action.tone === "danger" ? "danger" : item.action.tone === "warn" ? "warning" : undefined}
+                      className={`pipeline-health-action${item.action.tone ? ` is-${item.action.tone}` : ""}`}
+                      onClick={() => onDrillDown(item.action!.filters)}
+                    >
+                      {item.action.label}
+                    </ArcoButton>
+                  ) : item.okTag ? (
+                    <ArcoTag size="small" color="green">{item.okTag}</ArcoTag>
+                  ) : null}
                 </div>
               </div>
-              <ArcoProgress percent={percent} size="small" status={item.progressStatus} showText={false} />
-              <div className="pipeline-health-foot">
-                <ArcoTypography.Text type="secondary" className="rq-caption rq-tabular">
-                  {metrics ? `${item.value} / ${total}` : loading ? "加载中…" : "统计暂不可用"}
-                </ArcoTypography.Text>
-                {item.action ? (
-                  <button
-                    type="button"
-                    className={`pipeline-health-action${item.action.tone ? ` is-${item.action.tone}` : ""}`}
-                    onClick={() => onDrillDown(item.action!.filters)}
-                  >
-                    {item.action.label}
-                  </button>
-                ) : item.okTag ? (
-                  <ArcoTag size="small" color="green">{item.okTag}</ArcoTag>
-                ) : null}
-              </div>
-            </div>
+            </ArcoGrid.Col>
           );
         })}
-      </div>
+      </ArcoGrid.Row>
     </ArcoCard>
   );
 }
@@ -1249,9 +1248,9 @@ function OwnerFlowCard({
       ? { unassigned: "true", ...(workStatus ? { workStatus } : {}) }
       : { owner: row.ownerName, ...(workStatus ? { workStatus } : {}) };
     return (
-      <button type="button" className="owner-flow-num-btn rq-tabular" onClick={() => onDrillDown(filters)}>
+      <ArcoButton type="text" size="mini" htmlType="button" className="owner-flow-num-btn rq-tabular" onClick={() => onDrillDown(filters)}>
         {count}
-      </button>
+      </ArcoButton>
     );
   };
 
@@ -1261,13 +1260,15 @@ function OwnerFlowCard({
       dataIndex: "ownerName",
       width: 148,
       render: (_value: unknown, row: OwnerFlowRow) => (
-        <button
-          type="button"
+        <ArcoButton
+          type="text"
+          size="mini"
+          htmlType="button"
           className={`owner-flow-name-btn${row.unassigned ? " is-unassigned" : ""}`}
           onClick={() => onDrillDown(row.unassigned ? { unassigned: "true" } : { owner: row.ownerName })}
         >
           {row.ownerName}
-        </button>
+        </ArcoButton>
       ),
     },
     { title: "总数", dataIndex: "total", width: 72, render: (_v: unknown, row: OwnerFlowRow) => <strong className="rq-tabular">{row.total}</strong> },
@@ -1295,13 +1296,8 @@ function OwnerFlowCard({
     <ArcoCard
       bordered={false}
       className="rq-card owner-flow-panel"
-      title={
-        <div className="rq-card-title">
-          <h2>需求流转情况</h2>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">每位负责人名下的需求处理进展分布；点击姓名或数字可下钻需求列表</ArcoTypography.Text>
-        </div>
-      }
-      extra={<ArcoTypography.Text type="secondary">{rows.length > 0 ? `${rows.length} 位负责人/分组 · 未排除 ${total} 条` : "暂无流转数据"}</ArcoTypography.Text>}
+      title={<ArcoTypography.Title heading={5} style={{ margin: 0 }}>需求流转情况</ArcoTypography.Title>}
+      extra={<ArcoTypography.Text type="secondary">{rows.length > 0 ? `${rows.length} 位 · ${total} 条` : "暂无流转数据"}</ArcoTypography.Text>}
     >
       {loading && rows.length === 0 ? (
         <SkeletonTableRows rows={5} columns={6} />
@@ -1509,8 +1505,8 @@ function RulesPanel() {
 
   return (
     <ArcoCard bordered={false} className="rq-card requirements-panel">
-      <div className="req-action-row">
-        <ArcoTypography.Text type="secondary">规则版本经历史案例校准；发布前需求优先级保持为空。</ArcoTypography.Text>
+      <div className="req-action-row" style={{ justifyContent: "flex-end" }}>
+        {/* 规则版本经历史案例校准；发布前需求优先级保持为空。 */}
         <ArcoButton type="secondary" htmlType="button" size="small" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />刷新</ArcoButton>
       </div>
       {activeCalibrated && <ArcoAlert className="rq-inline-alert" type="info" showIcon role="status" content="当前生效的是已确认的 v2/v3/v4 评分公式。v1 四维求和规则不能再发布覆盖它。" />}
@@ -1559,7 +1555,7 @@ function RulesPanel() {
 
       <ArcoCollapse className="advanced-settings" defaultActiveKey={[]}>
         <ArcoCollapse.Item name="rule-advanced-settings" header="高级设置：创建历史 v1 规则草稿（U/M/S/C 评分映射与校准证据）">
-          <ArcoTypography.Paragraph type="secondary" className="detail-note">这些输入直接决定规则 JSON；未校准证据的规则发布后不会用于优先级计算。</ArcoTypography.Paragraph>
+          {/* 这些输入直接决定规则 JSON；未校准证据的规则发布后不会用于优先级计算。 */}
           <ArcoForm layout="vertical" className="rq-compact-form">
             <ArcoGrid.Row gutter={[12, 0]}>
               {(["p0", "p1", "p2"] as const).map((key) => (
@@ -1633,9 +1629,19 @@ function RulesPanel() {
   );
 }
 
-function pageDescription(page: Page): string {
-  const descriptions: Record<Page, string> = { Overview: "同步流程的当前健康状态与执行概况。", Requirements: "按需求标题、TB负责人和处理状态检索需求；负责人分配在需求详情页完成。", GroupRequirements: "集团需求池：仅同步执行人名单内的集团需求，数据与产品池完全隔离。", Team: "维护组内人员、飞书账号绑定和 Teambition 负责人映射。", Modules: "维护 AI 分类使用的功能模块、责任人员及词典版本历史。", SyncRecords: "检查同步批次、失败项与可追踪的审计操作。", Sources: "两个需求池的数据源、周计划、收集表与飞书 Base 地址。", MyRequirements: "分配给你的需求；删除后进入回收站，可随时还原；含已排除。", RecycleBin: "你删除的需求保留在这里，可一键还原；不做物理删除。", Rules: "管理已校准的优先级规则；评分映射与校准证据在高级设置中维护。", Ops: "只读查看失败与卡住的作业，辅助定位同步、分析和推送中断。", HelpCenter: "使用指南、团队 SOP 与培训议程，以及系统架构与产品介绍。" };
-  return descriptions[page];
-}
+/* 页面定位说明（仅保留代码注释，不在页面暴露）：
+ * Overview: 同步流程的当前健康状态与执行概况。
+ * Requirements: 按需求标题、TB负责人和处理状态检索需求；负责人分配在需求详情页完成。
+ * GroupRequirements: 集团需求池：仅同步执行人名单内的集团需求，数据与产品池完全隔离。
+ * Team: 维护组内人员、飞书账号绑定和 Teambition 负责人映射。
+ * Modules: 维护 AI 分类使用的功能模块、责任人员及词典版本历史。
+ * SyncRecords: 检查同步批次、失败项与可追踪的审计操作。
+ * Sources: 两个需求池的数据源、周计划、收集表与飞书 Base 地址。
+ * MyRequirements: 分配给你的需求；删除后进入回收站，可随时还原；含已排除。
+ * RecycleBin: 你删除的需求保留在这里，可一键还原；不做物理删除。
+ * Rules: 管理已校准的优先级规则；评分映射与校准证据在高级设置中维护。
+ * Ops: 只读查看失败与卡住的作业，辅助定位同步、分析和推送中断。
+ * HelpCenter: 使用指南、团队 SOP 与培训议程，以及系统架构与产品介绍。
+ */
 
 export default App;

@@ -3,6 +3,7 @@
 // 2. 样式完全由 Arco token 驱动：禁止硬编码 hex、禁止手写 html[data-theme="dark"]、禁止 !important 覆盖 .arco-*。
 import { describe, expect, it } from "vitest";
 import styles from "./styles.css?raw";
+import appSource from "./App.tsx?raw";
 
 function ruleBlock(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -123,8 +124,8 @@ describe("控件压字与文字裁切回归", () => {
     expect(hint).not.toContain("white-space: nowrap");
   });
 
-  it("总览 KPI 在 1360px 以下切两列（4 列时标题会折行、说明会被挤没）", () => {
-    expect(styles).toMatch(/@media \(max-width: 1360px\) \{\s*\.workplace-kpi-grid\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  it("总览 KPI 使用 ArcoGrid 响应式断点（窄屏自动切两列/单列，避免 4 列挤爆标题）", () => {
+    expect(appSource).toMatch(/<ArcoGrid\.Col key=\{item\.key\} xs=\{24\} sm=\{12\} xl=\{6\}>/);
   });
 
   it("优先级卡片说明允许换行，不截成「无评…」", () => {

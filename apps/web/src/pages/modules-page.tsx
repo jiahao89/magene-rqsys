@@ -151,12 +151,7 @@ export function ModulesPanel() {
       <ArcoCard
         bordered={false}
         className="rq-card"
-        title={
-          <div className="rq-card-title">
-            <h3>词典版本历史</h3>
-            <ArcoTypography.Text type="secondary" className="rq-card-subtitle">每次保存生成一个新版本；仅最新发布版供 AI 分析使用。</ArcoTypography.Text>
-          </div>
-        }
+        title={<h3>词典版本历史</h3>}
       >
         <ArcoTable<DictionaryVersion>
           rowKey="version"

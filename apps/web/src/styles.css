@@ -414,7 +414,8 @@ h1, h2, h3, h4, h5, h6 {
   font-size: 13px;
   line-height: 1.5;
 }
-.page-heading h1 {
+.page-heading h1,
+.rq-page-title {
   font-size: 20px;
   font-weight: 600;
   line-height: 1.4;
@@ -550,93 +551,50 @@ h1, h2, h3, h4, h5, h6 {
   line-height: 1.4;
 }
 
-.workplace-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
+.workplace-kpi-card {
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  border-color: var(--color-border-1);
+  cursor: pointer;
 }
-/* 4 列时每张卡正文只有 ~174px，低于 ~1360 视口就会被挤到标题折行、说明截断；
-   提前切到 2 列，保证「本月新增需求」不折行、说明完整可读。 */
-@media (max-width: 1360px) {
-  .workplace-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
-}
-@media (max-width: 560px) {
-  .workplace-kpi-grid { grid-template-columns: 1fr; }
-}
-
-.workplace-kpi-item {
-  position: relative;
-  padding: 4px 16px;
-}
-.workplace-kpi-item::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  width: 1px;
-  height: 60px;
-  background: var(--rq-border-subtle);
-}
-.workplace-kpi-item:first-child { padding-left: 0; }
-.workplace-kpi-item:last-child { padding-right: 0; }
-.workplace-kpi-item:last-child::after { display: none; }
-@media (max-width: 1360px) {
-  .workplace-kpi-item { padding: 4px 8px; }
-  .workplace-kpi-item::after { display: none; }
+.workplace-kpi-card.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 .workplace-kpi-btn {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--rq-radius-sm);
-  background: transparent;
   text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-.workplace-kpi-btn:hover:not(:disabled) {
-  background: var(--color-fill-1);
-}
-.workplace-kpi-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
 }
 
 .workplace-kpi-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: var(--color-fill-2);
-  color: var(--rq-primary);
+  background: var(--color-bg-2);
+  color: rgb(var(--primary-6));
   flex: none;
 }
-.workplace-kpi-btn.is-warn .workplace-kpi-icon {
-  background: var(--color-fill-2);
+.workplace-kpi-card.is-warn .workplace-kpi-icon {
   color: rgb(var(--warning-6));
 }
-.workplace-kpi-btn.is-info .workplace-kpi-icon {
-  background: var(--color-fill-2);
-  color: var(--rq-primary);
+.workplace-kpi-card.is-info .workplace-kpi-icon {
+  color: rgb(var(--primary-6));
 }
-.workplace-kpi-btn.is-ok .workplace-kpi-icon {
-  background: var(--color-fill-2);
-  color: var(--rq-text-secondary);
+.workplace-kpi-card.is-ok .workplace-kpi-icon {
+  color: var(--color-text-2);
 }
-.workplace-kpi-btn.is-danger .workplace-kpi-icon {
+.workplace-kpi-card.is-danger .workplace-kpi-icon {
   background: rgb(var(--danger-1));
   color: rgb(var(--danger-6));
 }
-.workplace-kpi-btn.is-danger .arco-statistic-value {
+.workplace-kpi-card.is-danger .arco-statistic-value {
   color: rgb(var(--danger-6));
 }
 
@@ -846,21 +804,6 @@ h1, h2, h3, h4, h5, h6 {
   cursor: help;
 }
 
-.pipeline-health-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-@media (max-width: 1080px) {
-  .pipeline-health-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 600px) {
-  .pipeline-health-grid {
-    grid-template-columns: 1fr;
-  }
-}
 .pipeline-health-tile {
   display: flex;
   flex-direction: column;

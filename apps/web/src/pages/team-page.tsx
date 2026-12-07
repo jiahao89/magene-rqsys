@@ -281,12 +281,7 @@ export function MappingsPanel({ onRefresh }: { onRefresh: () => void }) {
   return <ArcoCard
     bordered={false}
     className="rq-card requirements-panel"
-    title={
-      <div className="rq-card-title">
-        <h2>负责人映射</h2>
-        <ArcoTypography.Text type="secondary" className="rq-card-subtitle">为待匹配负责人逐条选择飞书用户；只影响选中的这一条需求，不会改写同 TB 执行人的其他需求。</ArcoTypography.Text>
-      </div>
-    }
+    title={<h2>负责人映射</h2>}
     extra={<ArcoButton htmlType="button" onClick={() => { onRefresh(); void load(null); }} type="secondary" size="small"><RefreshCw size={14} />刷新</ArcoButton>}
   >
     <StateBanner loadError={loadError} notice={notice} onCloseNotice={() => setNotice(null)} onRetry={() => void load(null)} />

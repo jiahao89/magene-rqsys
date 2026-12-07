@@ -1241,7 +1241,7 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
     >
       <div className="quick-assign-modal-body">
         <p className="detail-note" style={{ marginTop: 0, marginBottom: 12 }}>
-          选中负责人后，将为已勾选的 {selectedIds.length} 条需求分别保存人工负责人并加入飞书多维表格推送队列。
+          已选 {selectedIds.length} 条需求。
         </p>
         <FeishuUserPicker
           disabled={batchBusy}
@@ -1262,8 +1262,6 @@ export function RequirementsPanel({ onRefresh, initialRequirementId, scope = "pr
         <div className="quick-assign-modal-body">
           <p className="detail-note" style={{ marginTop: 0, marginBottom: 12 }}>
             需求：<strong>{quickAssignRow.title}</strong>
-            <br />
-            选择新负责人后将立即保存并加入飞书多维表格推送队列（触发对应负责人飞书通知）。
           </p>
           <FeishuUserPicker
             disabled={quickAssignBusy}
@@ -1844,14 +1842,7 @@ function PragmaticTriageCard({
     <ArcoCard
       className="rq-card req-section req-triage-card"
       aria-labelledby="req-triage-heading"
-      title={
-        <div className="rq-card-title">
-          <h3 id="req-triage-heading" className="rq-section-heading">AI 初筛与 PM 一键定级</h3>
-          <ArcoTypography.Text type="secondary" className="rq-card-subtitle">
-            {v4Inputs ? "务实初筛 v4（影响严重度 + 紧迫频次，缺失项中性 3 分）" : "先看 AI 初筛参考，1 秒完成 PM 定级"}
-          </ArcoTypography.Text>
-        </div>
-      }
+      title={<h3 id="req-triage-heading" className="rq-section-heading">AI 初筛与 PM 一键定级</h3>}
       extra={
         <ArcoSpace size={6}>
           {effectivePriority
@@ -2135,12 +2126,7 @@ export function ScoringPanel({ requirementId, scoring, dimensionInsights = [], c
   return <ArcoCard
     className="rq-card req-section req-score-section"
     aria-labelledby="req-scoring-heading"
-    title={
-      <div className="rq-card-title">
-        <h3 id="req-scoring-heading" className="rq-section-heading">AI 评分与优先级</h3>
-        <ArcoTypography.Text type="secondary" className="rq-card-subtitle">U/M/S/C 四维评分决定 P0–P3；AI 给出依据，PM 可修订单项与 α。</ArcoTypography.Text>
-      </div>
-    }
+    title={<h3 id="req-scoring-heading" className="rq-section-heading">AI 评分与优先级</h3>}
     extra={<ArcoTag>AI 评分 · 服务端算 P</ArcoTag>}
   >
     <StateBanner loadError={error} notice={notice} onCloseNotice={() => setNotice(null)} />
@@ -2933,7 +2919,7 @@ function RequirementAssessmentSection({
     title={<h3 id="req-assessment-heading" className="rq-section-heading">需求评估</h3>}
     extra={<ArcoTag>AI 建议 · 非结论 · 按需生成</ArcoTag>}
   >
-    <p className="detail-note">补充背景、目标、使用场景后生成评估；补充内容只保存在评估记录里，不修改需求本体，也不写 Base。评估按需生成，不会自动消耗模型调用。</p>
+    {/* 补充背景、目标、使用场景后按需生成评估；补充内容只保存在评估记录里，不修改需求本体，也不写 Base。 */}
     <ArcoForm layout="vertical" className="rq-compact-form">
       <ArcoGrid.Row gutter={[12, 0]}>
         <ArcoGrid.Col xs={24} md={8}><ArcoForm.Item label="需求背景（不超过 2000 字）"><ArcoInput.TextArea aria-label="需求背景" rows={3} maxLength={2000} showWordLimit value={background} onChange={(value: string) => { inputsEdited.current = true; setInputsDirty(true); setBackground(value); }} disabled={busy} placeholder="为什么要做：用户场景、当前问题、触发来源。" /></ArcoForm.Item></ArcoGrid.Col>
@@ -3017,7 +3003,7 @@ function SimilarRequirementSection({ requirementId, title }: { requirementId: st
     title={<h3 id="req-similar-heading" className="rq-section-heading">相似需求（只读，仅供参考）</h3>}
     extra={<ArcoTag>按标题关键字匹配</ArcoTag>}
   >
-    <p className="detail-note">相似需求只作参考：不会写回重复判定、不自动排除，也不影响本条需求的编辑与推送。</p>
+    {/* 相似需求只作参考：不会写回重复判定、不自动排除，也不影响本条需求的编辑与推送。 */}
     <ul className="rq-compact-list">
       {items.map((item) => <li key={item.id}>
         <a href={`?requirement=${item.id}`} target="_blank" rel="noreferrer">{item.platformRequirementId ? `${item.platformRequirementId} · ` : ""}{item.title}</a>
@@ -3203,7 +3189,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
             </ArcoSpace>
           </div>
         </div>
-        <p className="detail-note">已删除需求只读：编辑、负责人、重复判定、AI 分析、评估、提示词、评分与 Base 推送均已停止；飞书 Base 中的历史行保留原样。</p>
+        <p className="detail-note">已删除需求只读，不可编辑或推送。</p>
       </ArcoCard>
       <StateBanner loadError={error} notice={notice} onCloseNotice={onCloseNotice} />
       <ArcoCard
@@ -3501,7 +3487,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
       {ownerPickerOpen && !suppressed && <div className="detail-owner-editor" id={ownerEditorId}>
         <div className="detail-owner-section">
           <div className="detail-owner-section-title">主责人（单选）</div>
-          <p className="detail-note" style={{ marginTop: 0, marginBottom: 8 }}>只修改当前这一条需求的负责人，不会改动同 TB 执行人名下的其他需求或全局映射；保存后重新排队 Base 推送。{detail.manualOwner ? "点击「恢复默认负责人」可回到 TB 执行人映射。" : ""}</p>
+          <p className="detail-note" style={{ marginTop: 0, marginBottom: 8 }}>仅修改当前需求负责人，不影响全局人员映射。</p>
           <FeishuUserPicker key={detail.id} disabled={busy} saveLabel={ownerSaveLabel} onMap={async (user) => {
             let nextOwnerState: RequirementSummary["pipeline"]["owner"] = "manually_mapped";
             const ok = await onAct(async () => {
@@ -3693,7 +3679,7 @@ function RequirementDetailPage({ detail, detailId, loading, error, notice, busy,
                   { label: "最近一次失败", value: failureText ?? <span className="req-empty-value" title="没有最近失败记录">—</span> },
                 ]}
               />
-              <p className="detail-note">推送成功不代表飞书 PM 通知已送达；PM 处理状态与通知送达以飞书多维表格为准。</p>
+              {/* 推送成功不代表飞书 PM 通知已送达；PM 处理状态与通知送达以飞书多维表格为准。 */}
             </ArcoCard>
 
             <ArcoCard className="rq-card req-section req-audit-section">

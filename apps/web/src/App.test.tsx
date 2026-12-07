@@ -604,7 +604,7 @@ describe("RQ-Sys local workbench", () => {
 
     const analyzingCard = await screen.findByRole("button", { name: /分析中需求/ });
     expect(analyzingCard.querySelector(".todo-value")).toHaveTextContent("—");
-    expect(analyzingCard).toBeDisabled();
+    expect(analyzingCard).toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows the my-requirements card with pool counts, links it to the same route as the menu, and opens the page", async () => {

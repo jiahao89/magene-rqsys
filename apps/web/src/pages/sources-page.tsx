@@ -56,9 +56,7 @@ function ConnectionSelfCheck({ existing, draft, pool = "product" }: { existing?:
               </li>
             ))}
           </ul>
-          <ArcoTypography.Paragraph type="secondary" className="detail-note">
-            服务端凭据（Teambition 网关、AI 服务、飞书 Base）保存在服务端环境，不写入浏览器也不回显；其有效性以实际同步批次与推送结果为准。
-          </ArcoTypography.Paragraph>
+          {/* 服务端凭据（Teambition 网关、AI 服务、飞书 Base）保存在服务端环境，不写入浏览器也不回显；其有效性以实际同步批次与推送结果为准。 */}
         </div>
       </Collapse.Item>
     </Collapse>
