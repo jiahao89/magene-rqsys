@@ -437,16 +437,26 @@ h1, h2, h3, h4, h5, h6 {
 
 .rq-card {
   border: none;
-  border-radius: var(--rq-radius-sm);
+  border-radius: var(--border-radius-large);
   background: var(--rq-surface);
   box-shadow: none;
 }
 .rq-card > .arco-card-header {
-  padding: 16px 20px;
+  height: auto;
+  min-height: 54px;
+  padding: 16px 24px;
   border-bottom: 1px solid var(--rq-border-subtle);
 }
 .rq-card > .arco-card-body {
-  padding: 20px;
+  padding: 20px 24px;
+}
+.dashboard-subcard {
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  border: 1px solid var(--color-border-2);
+}
+.dashboard-subcard > .arco-card-body {
+  padding: 16px;
 }
 .rq-card-title {
   display: flex;
@@ -660,46 +670,70 @@ h1, h2, h3, h4, h5, h6 {
 }
 .source-banner-title { font-size: 14px; font-weight: 500; color: var(--rq-text); }
 
+.my-requirements-card {
+  display: flex;
+  flex-direction: column;
+}
+.my-requirements-card > .arco-card-body {
+  flex: 1;
+  display: flex;
+}
 .my-requirements-card-link {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  color: inherit;
+}
+.my-requirements-card-link:hover { color: inherit; }
+.my-requirements-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: inherit;
 }
-.my-requirements-card-link:hover { color: inherit; }
-.my-requirements-card-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
+.my-requirements-stat .arco-statistic-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 .my-requirements-card-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: var(--color-fill-2);
-  color: var(--rq-primary);
+  background: rgb(var(--primary-1));
+  color: rgb(var(--primary-6));
   flex: none;
 }
-.my-requirements-card-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.my-requirements-pools {
+  width: 100%;
 }
-.my-requirements-card-title { font-size: 15px; font-weight: 500; color: var(--rq-text); }
-.my-requirements-card-count {
+.my-requirements-pool-tile {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--border-radius-medium);
+  background: var(--color-fill-1);
+  border: 1px solid var(--color-border-1);
 }
-.my-requirements-card-count strong { font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--rq-text); }
+.my-requirements-pool-tile strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+.my-requirements-summary {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .priority-grade-grid {
   display: grid;
@@ -804,14 +838,11 @@ h1, h2, h3, h4, h5, h6 {
   cursor: help;
 }
 
-.pipeline-health-tile {
+.pipeline-health-tile > .arco-card-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: var(--rq-radius-sm);
-  border: 1px solid var(--rq-border-subtle);
-  background: var(--rq-surface-subtle);
+  gap: 10px;
+  padding: 16px;
 }
 .pipeline-health-head {
   display: flex;
@@ -1973,17 +2004,17 @@ h1, h2, h3, h4, h5, h6 {
 .monthly-bar-track {
   flex: 1;
   width: 100%;
-  max-width: 34px;
+  max-width: 32px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: var(--color-fill-2);
-  border-radius: 6px 6px 3px 3px;
+  background: var(--color-fill-1);
+  border-radius: 4px 4px 2px 2px;
   overflow: hidden;
 }
 .monthly-bar-fill {
   width: 100%;
-  border-radius: 6px 6px 2px 2px;
+  border-radius: 4px 4px 0 0;
   background: rgb(var(--primary-6));
   transform-origin: bottom center;
   will-change: transform, height;
@@ -2480,13 +2511,13 @@ h1, h2, h3, h4, h5, h6 {
 .monthly-chart.is-owner {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: 16px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 .monthly-chart.is-owner .monthly-bar-col {
-  flex: 1 0 54px;
-  max-width: 84px;
+  flex: 1 0 56px;
+  max-width: 120px;
 }
 .monthly-bar-col.is-clickable {
   appearance: none;

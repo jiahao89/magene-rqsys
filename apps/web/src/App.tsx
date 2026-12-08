@@ -714,7 +714,7 @@ function App() {
                               <ArcoCard
                                 size="small"
                                 hoverable={!disabled}
-                                className={`workplace-kpi-card is-${item.tone}${disabled ? " is-disabled" : ""}`}
+                                className={`dashboard-subcard workplace-kpi-card is-${item.tone}${disabled ? " is-disabled" : ""}`}
                                 role="button"
                                 tabIndex={disabled ? -1 : 0}
                                 aria-disabled={disabled || undefined}
@@ -784,7 +784,7 @@ function App() {
                       <div className="priority-grade-grid" role="group" aria-label="优先级分级统计">
                         {priorityCards.map((card) => {
                           const body = (
-                            <ArcoCard size="small" hoverable={Boolean(priority)} className={`priority-grade-card is-${card.tone}`}>
+                            <ArcoCard size="small" hoverable={Boolean(priority)} className={`dashboard-subcard priority-grade-card is-${card.tone}`}>
                               <div className="priority-grade-head">
                                 <ArcoTag size="small" color={PRIORITY_TAG_COLORS[card.tone]}>{card.key}</ArcoTag>
                                 <ArcoTypography.Text type="secondary" className="rq-caption">{card.range}</ArcoTypography.Text>
@@ -798,7 +798,7 @@ function App() {
                             ? <a key={card.key} className="priority-grade-link" aria-label={`查看 ${card.key} 需求，共 ${card.value} 条`} {...priorityLinkProps(card.key)}>{body}</a>
                             : <div key={card.key}>{body}</div>;
                         })}
-                        <ArcoCard size="small" className="priority-grade-card is-unscored">
+                        <ArcoCard size="small" className="dashboard-subcard priority-grade-card is-unscored">
                           <div className="priority-grade-head">
                             <ArcoTag size="small" color="gray">待评分</ArcoTag>
                             <ArcoTypography.Text type="secondary" className="rq-caption">无评分记录</ArcoTypography.Text>
@@ -919,14 +919,32 @@ function MyRequirementsCard({ onOpen }: { onOpen: () => void }) {
           onOpen();
         }}
       >
-        <ArcoSpace size={12} align="center" className="my-requirements-card-left">
-          <span className="my-requirements-card-icon"><UserRoundCheck size={20} /></span>
+        <div className="my-requirements-hero">
           <ArcoStatistic
-            title={detail}
+            title="分配给我的需求"
             value={loadState === "loading" ? "—" : total ?? 0}
+            suffix={total && total !== "—" ? "条" : undefined}
             className="my-requirements-stat"
           />
-        </ArcoSpace>
+          <span className="my-requirements-card-icon"><UserRoundCheck size={22} /></span>
+        </div>
+        {counts && counts.identityResolved && counts.total > 0 && (
+          <ArcoGrid.Row gutter={[10, 10]} className="my-requirements-pools">
+            <ArcoGrid.Col span={12}>
+              <div className="my-requirements-pool-tile">
+                <ArcoTypography.Text type="secondary" className="rq-caption">产品池</ArcoTypography.Text>
+                <strong className="rq-tabular">{counts.product}</strong>
+              </div>
+            </ArcoGrid.Col>
+            <ArcoGrid.Col span={12}>
+              <div className="my-requirements-pool-tile">
+                <ArcoTypography.Text type="secondary" className="rq-caption">集团池</ArcoTypography.Text>
+                <strong className="rq-tabular">{counts.group}</strong>
+              </div>
+            </ArcoGrid.Col>
+          </ArcoGrid.Row>
+        )}
+        <ArcoTypography.Text type="secondary" className="my-requirements-summary">{detail}</ArcoTypography.Text>
       </a>
     </ArcoCard>
   );
@@ -1193,7 +1211,7 @@ function PipelineHealthCard({
           const percent = calcPercent(item.value);
           return (
             <ArcoGrid.Col key={item.key} xs={24} sm={12} xl={6}>
-              <div className="pipeline-health-tile">
+              <ArcoCard size="small" className="dashboard-subcard pipeline-health-tile">
                 <div className="pipeline-health-head">
                   <div className="pipeline-icon"><Icon size={16} /></div>
                   <div className="pipeline-health-title">
@@ -1221,7 +1239,7 @@ function PipelineHealthCard({
                     <ArcoTag size="small" color="green">{item.okTag}</ArcoTag>
                   ) : null}
                 </div>
-              </div>
+              </ArcoCard>
             </ArcoGrid.Col>
           );
         })}
